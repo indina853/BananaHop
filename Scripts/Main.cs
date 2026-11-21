@@ -910,13 +910,6 @@ public partial class Main : Node2D
         string rankText = _score >= _highScore && _score > 0 ? "1st" : "2nd";
         DrawString(hvdWhite, new Vector2(boardX + 135.0f, boardY + 91.0f), rankText, HorizontalAlignment.Left, -1.0f, 20, Colors.White);
 
-        if (_highScore > 0)
-        {
-            string hsStr = $"(BEST: {_highScore})";
-            Vector2 rSz = hvdWhite.GetStringSize(rankText, HorizontalAlignment.Left, -1.0f, 20);
-            DrawString(tek, new Vector2(boardX + 135.0f + rSz.X + 8.0f, boardY + 91.0f), hsStr, HorizontalAlignment.Left, -1.0f, 17, Colors.Gold);
-        }
-
         DrawString(hvdWhite, new Vector2(boardX + 135.0f, boardY + 133.0f), _coins.ToString(), HorizontalAlignment.Left, -1.0f, 20, Colors.White);
 
         DrawString(hvdWhite, new Vector2(boardX + 135.0f, boardY + 175.0f), $"x{_longestStreak}", HorizontalAlignment.Left, -1.0f, 20, Colors.White);
@@ -941,9 +934,21 @@ public partial class Main : Node2D
             DrawTextureRect(repSpr, _replayBtnRect, false);
         }
 
-        string khint = "[SPACE] Replay   |   [M] Main Menu";
-        Vector2 kSz = tek.GetStringSize(khint, HorizontalAlignment.Left, -1.0f, 17);
-        DrawString(tek, new Vector2(cx - kSz.X * 0.5f, 314.0f), khint, HorizontalAlignment.Left, -1.0f, 17, Colors.White);
+        string kReplay = "[SPACE] Replay   |   [M] Main Menu";
+        Vector2 krSz = tek.GetStringSize(kReplay, HorizontalAlignment.Left, -1.0f, 17);
+        if (_highScore > 0)
+        {
+            string kBest = $"   |   BEST: {_highScore}";
+            Vector2 kbSz = tek.GetStringSize(kBest, HorizontalAlignment.Left, -1.0f, 17);
+            float totalW = krSz.X + kbSz.X;
+            float startX = cx - totalW * 0.5f;
+            DrawString(tek, new Vector2(startX, 314.0f), kReplay, HorizontalAlignment.Left, -1.0f, 17, Colors.White);
+            DrawString(tek, new Vector2(startX + krSz.X, 314.0f), kBest, HorizontalAlignment.Left, -1.0f, 17, Colors.Gold);
+        }
+        else
+        {
+            DrawString(tek, new Vector2(cx - krSz.X * 0.5f, 314.0f), kReplay, HorizontalAlignment.Left, -1.0f, 17, Colors.White);
+        }
     }
 
     public override void _Draw()
