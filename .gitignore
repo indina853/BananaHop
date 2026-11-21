@@ -1,0 +1,9 @@
+.godot/
+godot_bin/
+extracted/
+*.ipa
+__pycache__/
+bin/
+obj/
+.vs/
+*.uid
