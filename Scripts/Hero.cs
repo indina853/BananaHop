@@ -4,7 +4,7 @@ using Godot;
 
 namespace BabyMonkey;
 
-public class Particle
+public sealed class Particle : IPoolable
 {
     public float X;
     public float Y;
@@ -14,12 +14,27 @@ public class Particle
     public float Life;
     public float MaxLife;
     public Color Color;
+
+    public void Reset()
+    {
+        X = 0.0f;
+        Y = 0.0f;
+        Vx = 0.0f;
+        Vy = 0.0f;
+        Radius = 0.0f;
+        Life = 0.0f;
+        MaxLife = 0.0f;
+        Color = Colors.White;
+    }
 }
 
-public class Hero
+public sealed class Hero
 {
     private readonly AssetManager _assetMgr;
     private readonly RandomNumberGenerator _rng = new RandomNumberGenerator();
+    private readonly ObjectPool<Particle> _particlePool = new ObjectPool<Particle>(128);
+
+    public SeasonType Season { get; set; } = SeasonType.Default;
 
     public float BaseX { get; set; } = 150.0f;
     public float GroundY { get; set; } = 240.0f;
@@ -49,7 +64,7 @@ public class Hero
     public float ScreechTimer { get; private set; } = 7.0f;
 
     public float DustTimer { get; private set; }
-    public List<Particle> DustParticles { get; } = new List<Particle>();
+    public List<Particle> DustParticles { get; } = new List<Particle>(64);
 
     public bool IsCrashing { get; private set; }
     public float CrashTimer { get; private set; }
@@ -62,7 +77,7 @@ public class Hero
 
     public bool IsInvincible { get; private set; }
     public float InvincibleTimer { get; private set; }
-    public List<Particle> FlameParticles { get; } = new List<Particle>();
+    public List<Particle> FlameParticles { get; } = new List<Particle>(64);
 
     public Hero(AssetManager assetMgr)
     {
@@ -97,6 +112,10 @@ public class Hero
         ScreechTimer = _rng.RandfRange(4.0f, 8.0f);
 
         DustTimer = 0.0f;
+        for (int i = 0; i < DustParticles.Count; i++)
+        {
+            _particlePool.Return(DustParticles[i]);
+        }
         DustParticles.Clear();
 
         IsCrashing = false;
@@ -110,6 +129,10 @@ public class Hero
 
         IsInvincible = false;
         InvincibleTimer = 0.0f;
+        for (int i = 0; i < FlameParticles.Count; i++)
+        {
+            _particlePool.Return(FlameParticles[i]);
+        }
         FlameParticles.Clear();
     }
 
@@ -253,19 +276,18 @@ public class Hero
                 IsInvincible = false;
             }
 
-            if (_rng.Randf() < 0.4f)
+            if (_rng.Randf() < 0.4f && FlameParticles.Count < 50)
             {
-                FlameParticles.Add(new Particle
-                {
-                    X = BaseX + _rng.RandfRange(-30.0f, 20.0f),
-                    Y = (GroundY - PigAltitude) - _rng.RandfRange(10.0f, 40.0f),
-                    Vx = _rng.RandfRange(-100.0f, -30.0f),
-                    Vy = _rng.RandfRange(-20.0f, 30.0f),
-                    Radius = _rng.RandfRange(3.0f, 7.0f),
-                    Life = 0.35f,
-                    MaxLife = 0.35f,
-                    Color = new Color(1.0f, _rng.RandfRange(0.2f, 0.8f), 0.0f, 0.8f)
-                });
+                Particle fp = _particlePool.Rent();
+                fp.X = BaseX + _rng.RandfRange(-30.0f, 20.0f);
+                fp.Y = (GroundY - PigAltitude) - _rng.RandfRange(10.0f, 40.0f);
+                fp.Vx = _rng.RandfRange(-100.0f, -30.0f);
+                fp.Vy = _rng.RandfRange(-20.0f, 30.0f);
+                fp.Radius = _rng.RandfRange(3.0f, 7.0f);
+                fp.Life = 0.35f;
+                fp.MaxLife = 0.35f;
+                fp.Color = new Color(1.0f, _rng.RandfRange(0.2f, 0.8f), 0.0f, 0.8f);
+                FlameParticles.Add(fp);
             }
         }
 
@@ -278,6 +300,7 @@ public class Hero
             if (fp.Life <= 0.0f)
             {
                 FlameParticles.RemoveAt(i);
+                _particlePool.Return(fp);
             }
         }
 
@@ -342,20 +365,19 @@ public class Hero
         if (PigGrounded)
         {
             DustTimer += dt;
-            if (DustTimer >= 0.12f)
+            if (DustTimer >= 0.12f && DustParticles.Count < 40)
             {
                 DustTimer = 0.0f;
-                DustParticles.Add(new Particle
-                {
-                    X = BaseX - 25.0f,
-                    Y = GroundY - 2.0f,
-                    Vx = _rng.RandfRange(-60.0f, -20.0f),
-                    Vy = _rng.RandfRange(-20.0f, -5.0f),
-                    Radius = _rng.RandfRange(2.0f, 5.0f),
-                    Life = 0.4f,
-                    MaxLife = 0.4f,
-                    Color = new Color(0.82f, 0.76f, 0.63f, 0.8f)
-                });
+                Particle dp = _particlePool.Rent();
+                dp.X = BaseX - 25.0f;
+                dp.Y = GroundY - 2.0f;
+                dp.Vx = _rng.RandfRange(-60.0f, -20.0f);
+                dp.Vy = _rng.RandfRange(-20.0f, -5.0f);
+                dp.Radius = _rng.RandfRange(2.0f, 5.0f);
+                dp.Life = 0.4f;
+                dp.MaxLife = 0.4f;
+                dp.Color = new Color(0.82f, 0.76f, 0.63f, 0.8f);
+                DustParticles.Add(dp);
             }
         }
 
@@ -368,6 +390,7 @@ public class Hero
             if (dp.Life <= 0.0f)
             {
                 DustParticles.RemoveAt(i);
+                _particlePool.Return(dp);
             }
         }
 
@@ -401,8 +424,9 @@ public class Hero
 
     public void Draw(CanvasItem canvas)
     {
-        foreach (Particle dp in DustParticles)
+        for (int i = 0; i < DustParticles.Count; i++)
         {
+            Particle dp = DustParticles[i];
             float alpha = Mathf.Clamp(dp.Life / dp.MaxLife, 0.0f, 1.0f);
             Color c = new Color(dp.Color.R, dp.Color.G, dp.Color.B, alpha * dp.Color.A);
             canvas.DrawCircle(new Vector2(dp.X, dp.Y), dp.Radius, c);
@@ -471,7 +495,8 @@ public class Hero
                 mFrame = $"monkey_ride_{AnimFrame + 1}.png";
             }
 
-            Texture2D mSpr = _assetMgr.GetTexture(mFrame, "monkey_frames_iphone.kss");
+            string preferredHeroSheet = SeasonalResolver.GetSeasonalHeroSheet(Season);
+            Texture2D mSpr = _assetMgr.GetTexture(mFrame, preferredHeroSheet) ?? _assetMgr.GetTexture(mFrame, "monkey_frames_iphone.kss");
             if (mSpr != null)
             {
                 Vector2 mPos = new Vector2(monkeyBaseX - mSpr.GetWidth() * 0.5f, monkeyBaseY - mSpr.GetHeight());
@@ -499,8 +524,9 @@ public class Hero
             }
         }
 
-        foreach (Particle fp in FlameParticles)
+        for (int i = 0; i < FlameParticles.Count; i++)
         {
+            Particle fp = FlameParticles[i];
             float alpha = Mathf.Clamp(fp.Life / fp.MaxLife, 0.0f, 1.0f);
             Color c = new Color(fp.Color.R, fp.Color.G, fp.Color.B, alpha * fp.Color.A);
             canvas.DrawCircle(new Vector2(fp.X, fp.Y), fp.Radius, c);
