@@ -808,45 +808,56 @@ public partial class Main : Node2D
 
     private void DrawGameOver(float viewW, float viewH)
     {
-        DrawRect(new Rect2(0.0f, 0.0f, viewW, viewH), new Color(0.0f, 0.0f, 0.0f, 0.65f));
+        DrawRect(new Rect2(0.0f, 0.0f, viewW, viewH), new Color(0.0f, 0.0f, 0.0f, 0.45f));
 
         float cx = viewW * 0.5f;
-        float cy = viewH * 0.5f;
+        float boardY = 12.0f;
 
         Texture2D bgPopup = _assetMgr.GetTexture("game_over_background.png", "menus/ui_sprite_sheet.kss");
         if (bgPopup != null)
         {
-            Vector2 pPos = new Vector2(cx - bgPopup.GetWidth() * 0.5f, cy - bgPopup.GetHeight() * 0.5f - 10.0f);
+            Vector2 pPos = new Vector2(cx - bgPopup.GetWidth() * 0.5f, boardY);
             DrawTexture(bgPopup, pPos);
         }
 
-        Font hvdBig = _assetMgr.GetFont("hvd_44");
-        string goTitle = "GAME OVER";
-        Vector2 goSz = hvdBig.GetStringSize(goTitle, HorizontalAlignment.Left, -1.0f, 44);
-        DrawString(hvdBig, new Vector2(cx - goSz.X * 0.5f, cy - 72.0f), goTitle, HorizontalAlignment.Left, -1.0f, 44, Colors.Gold);
+        Texture2D reasonSpr = _assetMgr.GetTexture("monkey_crashed_game_over_text.png", "menus/ui_sprite_sheet.kss");
+        if (reasonSpr != null)
+        {
+            Vector2 rPos = new Vector2(cx + 24.0f, boardY + 68.0f);
+            DrawTexture(reasonSpr, rPos);
+        }
 
-        Font hvdMed = _assetMgr.GetFont("hvd_22");
-        string sLbl = $"SCORE: {_score}";
-        Vector2 sSz = hvdMed.GetStringSize(sLbl, HorizontalAlignment.Left, -1.0f, 22);
-        DrawString(hvdMed, new Vector2(cx - sSz.X * 0.5f, cy - 24.0f), sLbl, HorizontalAlignment.Left, -1.0f, 22, Colors.White);
-
-        string hsLbl = $"BEST SCORE: {_highScore}";
-        Vector2 hsSz = hvdMed.GetStringSize(hsLbl, HorizontalAlignment.Left, -1.0f, 22);
-        DrawString(hvdMed, new Vector2(cx - hsSz.X * 0.5f, cy + 6.0f), hsLbl, HorizontalAlignment.Left, -1.0f, 22, Colors.Gold);
-
+        Font hvdMed = _assetMgr.GetFont("hvd_22") ?? _assetMgr.GetFont("hvd_20_wht");
+        Font hvdWhite = _assetMgr.GetFont("hvd_20_wht") ?? _assetMgr.GetFont("hvd_22");
         Font tek = _assetMgr.GetFont("tekton_17");
-        string strkTxt = $"Max Streak: x{_longestStreak}    Total Coins: {_coins}";
-        Vector2 strkSz = tek.GetStringSize(strkTxt, HorizontalAlignment.Left, -1.0f, 17);
-        DrawString(tek, new Vector2(cx - strkSz.X * 0.5f, cy + 34.0f), strkTxt, HorizontalAlignment.Left, -1.0f, 17, Colors.White);
 
-        _mainMenuBtnRect = new Rect2(cx - 130.0f, cy + 48.0f, 120.0f, 50.0f);
+        DrawString(hvdMed, new Vector2(213.0f, boardY + 64.0f), _score.ToString(), HorizontalAlignment.Left, -1.0f, 22, Colors.White);
+
+        string rankText = _score >= _highScore && _score > 0 ? "1st" : "2nd";
+        DrawString(hvdWhite, new Vector2(135.0f, boardY + 98.0f), rankText, HorizontalAlignment.Left, -1.0f, 20, Colors.White);
+
+        DrawString(hvdWhite, new Vector2(135.0f, boardY + 142.0f), _coins.ToString(), HorizontalAlignment.Left, -1.0f, 20, Colors.White);
+
+        DrawString(hvdWhite, new Vector2(135.0f, boardY + 184.0f), $"x{_longestStreak}", HorizontalAlignment.Left, -1.0f, 20, Colors.White);
+
+        if (_highScore > 0)
+        {
+            string hsStr = $"BEST: {_highScore}";
+            DrawString(tek, new Vector2(cx + 40.0f, boardY + 116.0f), hsStr, HorizontalAlignment.Left, -1.0f, 17, Colors.Gold);
+        }
+
+        float btnW = 146.0f;
+        float btnH = 62.0f;
+        float btnY = 244.0f;
+
+        _mainMenuBtnRect = new Rect2(140.0f - btnW * 0.5f, btnY, btnW, btnH);
         Texture2D menuSpr = _assetMgr.GetTexture("main_menu_btn.png", "menus/ui_sprite_sheet.kss");
         if (menuSpr != null)
         {
             DrawTextureRect(menuSpr, _mainMenuBtnRect, false);
         }
 
-        _replayBtnRect = new Rect2(cx + 10.0f, cy + 48.0f, 120.0f, 50.0f);
+        _replayBtnRect = new Rect2(340.0f - btnW * 0.5f, btnY, btnW, btnH);
         Texture2D repSpr = _assetMgr.GetTexture("replay_btn.png", "menus/ui_sprite_sheet.kss");
         if (repSpr != null)
         {
@@ -855,7 +866,7 @@ public partial class Main : Node2D
 
         string khint = "[SPACE] Replay   |   [M] Main Menu";
         Vector2 kSz = tek.GetStringSize(khint, HorizontalAlignment.Left, -1.0f, 17);
-        DrawString(tek, new Vector2(cx - kSz.X * 0.5f, cy + 120.0f), khint, HorizontalAlignment.Left, -1.0f, 17, Colors.White);
+        DrawString(tek, new Vector2(cx - kSz.X * 0.5f, 314.0f), khint, HorizontalAlignment.Left, -1.0f, 17, Colors.White);
     }
 
     public override void _Draw()
@@ -878,10 +889,14 @@ public partial class Main : Node2D
             _levelMgr.Draw(this);
             _hero.Draw(this);
             DrawForegroundGrass(viewW, viewH);
-            DrawHud(viewW, viewH);
 
-            if (_state == GameState.Paused)
+            if (_state == GameState.Playing)
             {
+                DrawHud(viewW, viewH);
+            }
+            else if (_state == GameState.Paused)
+            {
+                DrawHud(viewW, viewH);
                 DrawPaused(viewW, viewH);
             }
             else if (_state == GameState.GameOver)
