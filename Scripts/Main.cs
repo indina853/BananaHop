@@ -63,6 +63,10 @@ public partial class Main : Node2D
     private Rect2 _resumeBtnRect;
     private Rect2 _restartPauseBtnRect;
     private Rect2 _quitPauseBtnRect;
+    private Rect2 _buyWingsBtnRect;
+
+    private float _mouseInactiveTimer = 0.0f;
+    private const float MouseHideDelay = 1.8f;
 
     private readonly string _saveFilePath = "user://save_data.json";
 
@@ -134,6 +138,11 @@ public partial class Main : Node2D
     private void StartMenu()
     {
         _state = GameState.Menu;
+        _mouseInactiveTimer = 0.0f;
+        if (Input.MouseMode != Input.MouseModeEnum.Visible)
+        {
+            Input.MouseMode = Input.MouseModeEnum.Visible;
+        }
         _assetMgr.PlayMusic("BabyMonkeySynth.mp3", true);
     }
 
@@ -145,6 +154,7 @@ public partial class Main : Node2D
         _longestStreak = 0;
         _comboTimer = 0.0f;
         _currentSpeed = _baseSpeed;
+        _mouseInactiveTimer = 0.0f;
         _clock.Reset();
         _rollback.Clear();
         _hero.Reset();
@@ -155,6 +165,11 @@ public partial class Main : Node2D
     private void TriggerGameOver()
     {
         _state = GameState.GameOver;
+        _mouseInactiveTimer = 0.0f;
+        if (Input.MouseMode != Input.MouseModeEnum.Visible)
+        {
+            Input.MouseMode = Input.MouseModeEnum.Visible;
+        }
         if (_score > _highScore)
         {
             _highScore = _score;
@@ -171,8 +186,33 @@ public partial class Main : Node2D
         float viewW = viewSize.X;
         float viewH = viewSize.Y;
 
+        if (@event is InputEventMouseMotion mouseMotion)
+        {
+            if (mouseMotion.Relative.LengthSquared() > 2.0f)
+            {
+                _mouseInactiveTimer = 0.0f;
+                if (Input.MouseMode != Input.MouseModeEnum.Visible)
+                {
+                    Input.MouseMode = Input.MouseModeEnum.Visible;
+                }
+            }
+        }
+        else if (@event is InputEventMouseButton)
+        {
+            _mouseInactiveTimer = 0.0f;
+            if (Input.MouseMode != Input.MouseModeEnum.Visible)
+            {
+                Input.MouseMode = Input.MouseModeEnum.Visible;
+            }
+        }
+
         if (@event is InputEventKey keyEvent && keyEvent.Pressed && !keyEvent.Echo)
         {
+            if (_state == GameState.Playing)
+            {
+                _mouseInactiveTimer += 0.8f;
+            }
+
             if (keyEvent.Keycode == Key.F1)
             {
                 _debugOverlay.Toggle();
@@ -371,6 +411,23 @@ public partial class Main : Node2D
         _telemetry.RecordFrame(dt);
         _auditor.Update(dt);
         _quality.AutoEvaluate(_telemetry.CurrentFps);
+
+        if (_state == GameState.Playing)
+        {
+            _mouseInactiveTimer += dt;
+            if (_mouseInactiveTimer >= MouseHideDelay && Input.MouseMode != Input.MouseModeEnum.Hidden)
+            {
+                Input.MouseMode = Input.MouseModeEnum.Hidden;
+            }
+        }
+        else
+        {
+            _mouseInactiveTimer = 0.0f;
+            if (Input.MouseMode != Input.MouseModeEnum.Visible)
+            {
+                Input.MouseMode = Input.MouseModeEnum.Visible;
+            }
+        }
 
         float groundY = BaseGroundY;
         _hero.GroundY = groundY;
@@ -811,53 +868,73 @@ public partial class Main : Node2D
         DrawRect(new Rect2(0.0f, 0.0f, viewW, viewH), new Color(0.0f, 0.0f, 0.0f, 0.45f));
 
         float cx = viewW * 0.5f;
+        float boardX = (viewW - 480.0f) * 0.5f;
         float boardY = 12.0f;
 
         Texture2D bgPopup = _assetMgr.GetTexture("game_over_background.png", "menus/ui_sprite_sheet.kss");
         if (bgPopup != null)
         {
-            Vector2 pPos = new Vector2(cx - bgPopup.GetWidth() * 0.5f, boardY);
+            Vector2 pPos = new Vector2(boardX, boardY);
             DrawTexture(bgPopup, pPos);
         }
 
         Texture2D reasonSpr = _assetMgr.GetTexture("monkey_crashed_game_over_text.png", "menus/ui_sprite_sheet.kss");
         if (reasonSpr != null)
         {
-            Vector2 rPos = new Vector2(cx + 24.0f, boardY + 68.0f);
+            Vector2 rPos = new Vector2(boardX + 350.0f - reasonSpr.GetWidth() * 0.5f, boardY + 68.0f);
             DrawTexture(reasonSpr, rPos);
+        }
+
+        Texture2D contSpr = _assetMgr.GetTexture("continue_your_game_text.png", "menus/ui_sprite_sheet.kss");
+        if (contSpr != null)
+        {
+            Vector2 cPos = new Vector2(boardX + 350.0f - contSpr.GetWidth() * 0.5f, boardY + 110.0f);
+            DrawTexture(contSpr, cPos);
+        }
+
+        Texture2D buyWingsSpr = _assetMgr.GetTexture("game_over_buy_wings_btn.png", "menus/ui_sprite_sheet.kss");
+        if (buyWingsSpr != null)
+        {
+            float bwW = 110.0f;
+            float bwH = 50.0f;
+            _buyWingsBtnRect = new Rect2(boardX + 348.0f, boardY + 138.0f, bwW, bwH);
+            DrawTextureRect(buyWingsSpr, _buyWingsBtnRect, false);
         }
 
         Font hvdMed = _assetMgr.GetFont("hvd_22") ?? _assetMgr.GetFont("hvd_20_wht");
         Font hvdWhite = _assetMgr.GetFont("hvd_20_wht") ?? _assetMgr.GetFont("hvd_22");
         Font tek = _assetMgr.GetFont("tekton_17");
 
-        DrawString(hvdMed, new Vector2(213.0f, boardY + 64.0f), _score.ToString(), HorizontalAlignment.Left, -1.0f, 22, Colors.White);
+        DrawString(hvdMed, new Vector2(boardX + 214.0f, boardY + 53.0f), _score.ToString(), HorizontalAlignment.Left, -1.0f, 22, Colors.White);
 
         string rankText = _score >= _highScore && _score > 0 ? "1st" : "2nd";
-        DrawString(hvdWhite, new Vector2(135.0f, boardY + 98.0f), rankText, HorizontalAlignment.Left, -1.0f, 20, Colors.White);
-
-        DrawString(hvdWhite, new Vector2(135.0f, boardY + 142.0f), _coins.ToString(), HorizontalAlignment.Left, -1.0f, 20, Colors.White);
-
-        DrawString(hvdWhite, new Vector2(135.0f, boardY + 184.0f), $"x{_longestStreak}", HorizontalAlignment.Left, -1.0f, 20, Colors.White);
+        DrawString(hvdWhite, new Vector2(boardX + 135.0f, boardY + 91.0f), rankText, HorizontalAlignment.Left, -1.0f, 20, Colors.White);
 
         if (_highScore > 0)
         {
-            string hsStr = $"BEST: {_highScore}";
-            DrawString(tek, new Vector2(cx + 40.0f, boardY + 116.0f), hsStr, HorizontalAlignment.Left, -1.0f, 17, Colors.Gold);
+            string hsStr = $"(BEST: {_highScore})";
+            Vector2 rSz = hvdWhite.GetStringSize(rankText, HorizontalAlignment.Left, -1.0f, 20);
+            DrawString(tek, new Vector2(boardX + 135.0f + rSz.X + 8.0f, boardY + 91.0f), hsStr, HorizontalAlignment.Left, -1.0f, 17, Colors.Gold);
         }
+
+        DrawString(hvdWhite, new Vector2(boardX + 135.0f, boardY + 133.0f), _coins.ToString(), HorizontalAlignment.Left, -1.0f, 20, Colors.White);
+
+        DrawString(hvdWhite, new Vector2(boardX + 135.0f, boardY + 175.0f), $"x{_longestStreak}", HorizontalAlignment.Left, -1.0f, 20, Colors.White);
+
+        DrawString(hvdWhite, new Vector2(boardX + 312.0f, boardY + 168.0f), "0", HorizontalAlignment.Left, -1.0f, 20, Colors.White);
 
         float btnW = 146.0f;
         float btnH = 62.0f;
         float btnY = 244.0f;
 
-        _mainMenuBtnRect = new Rect2(140.0f - btnW * 0.5f, btnY, btnW, btnH);
+        _mainMenuBtnRect = new Rect2(boardX + 140.0f - btnW * 0.5f, btnY, btnW, btnH);
         Texture2D menuSpr = _assetMgr.GetTexture("main_menu_btn.png", "menus/ui_sprite_sheet.kss");
         if (menuSpr != null)
         {
             DrawTextureRect(menuSpr, _mainMenuBtnRect, false);
         }
 
-        _replayBtnRect = new Rect2(340.0f - btnW * 0.5f, btnY, btnW, btnH);
+        _replayBtnRect = new Rect2(boardX + 340.0f - btnW * 0.5f, btnY, btnW, btnH);
         Texture2D repSpr = _assetMgr.GetTexture("replay_btn.png", "menus/ui_sprite_sheet.kss");
         if (repSpr != null)
         {
