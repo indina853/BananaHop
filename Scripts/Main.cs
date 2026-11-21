@@ -1,0 +1,811 @@
+using System;
+using System.IO;
+using System.Text.Json;
+using Godot;
+
+namespace BabyMonkey;
+
+public enum GameState
+{
+    Loading,
+    Menu,
+    Playing,
+    Paused,
+    GameOver
+}
+
+public partial class Main : Node2D
+{
+    private const float BaseGroundY = 240.0f;
+
+    private AssetManager _assetMgr;
+    private LevelManager _levelMgr;
+    private Hero _hero;
+
+    private GameState _state = GameState.Loading;
+    private float _loadingTimer = 0.0f;
+
+    private int _score = 0;
+    private int _highScore = 0;
+    private int _coins = 0;
+    private int _streak = 0;
+    private int _longestStreak = 0;
+    private float _comboTimer = 0.0f;
+
+    private float _bgXMountains = 0.0f;
+    private float _bgXHills = 0.0f;
+    private float _bgXTrees = 0.0f;
+    private float _bgXGrass = 0.0f;
+
+    private float _menuAnimTimer = 0.0f;
+    private int _menuAnimFrame = 0;
+
+    private float _baseSpeed = 250.0f;
+    private float _currentSpeed = 250.0f;
+
+    private Rect2 _playBtnRect;
+    private Rect2 _replayBtnRect;
+    private Rect2 _mainMenuBtnRect;
+    private Rect2 _pauseBtnRect;
+    private Rect2 _resumeBtnRect;
+    private Rect2 _restartPauseBtnRect;
+    private Rect2 _quitPauseBtnRect;
+
+    private readonly string _saveFilePath = "user://save_data.json";
+
+    public override void _Ready()
+    {
+        _assetMgr = new AssetManager(this);
+        _levelMgr = new LevelManager(_assetMgr);
+        _hero = new Hero(_assetMgr);
+
+        LoadSaveData();
+        _state = GameState.Loading;
+        _loadingTimer = 0.0f;
+    }
+
+    private void LoadSaveData()
+    {
+        string globalSave = ProjectSettings.GlobalizePath(_saveFilePath);
+        if (File.Exists(globalSave))
+        {
+            try
+            {
+                string json = File.ReadAllText(globalSave);
+                using JsonDocument doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("high_score", out JsonElement hs))
+                {
+                    _highScore = hs.GetInt32();
+                }
+                if (doc.RootElement.TryGetProperty("total_coins", out JsonElement tc))
+                {
+                    _coins = tc.GetInt32();
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+    }
+
+    private void SaveGameData()
+    {
+        string globalSave = ProjectSettings.GlobalizePath(_saveFilePath);
+        try
+        {
+            var data = new
+            {
+                high_score = _highScore,
+                total_coins = _coins
+            };
+            string json = JsonSerializer.Serialize(data);
+            File.WriteAllText(globalSave, json);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private void StartMenu()
+    {
+        _state = GameState.Menu;
+        _assetMgr.PlayMusic("BabyMonkeySynth.mp3", true);
+    }
+
+    private void StartGame()
+    {
+        _state = GameState.Playing;
+        _score = 0;
+        _streak = 0;
+        _longestStreak = 0;
+        _comboTimer = 0.0f;
+        _currentSpeed = _baseSpeed;
+        _hero.Reset();
+        _levelMgr.Reset();
+        _assetMgr.PlayMusic("BabyMonkeyLoopable.mp3", true);
+    }
+
+    private void TriggerGameOver()
+    {
+        _state = GameState.GameOver;
+        if (_score > _highScore)
+        {
+            _highScore = _score;
+        }
+        SaveGameData();
+        _assetMgr.StopMusic();
+        _assetMgr.PlaySound("Baby Monkey Outro (v2).wav");
+    }
+
+    public override void _Input(InputEvent @event)
+    {
+        Vector2 viewSize = GetViewportRect().Size;
+        float viewW = viewSize.X;
+        float viewH = viewSize.Y;
+
+        if (@event is InputEventKey keyEvent && keyEvent.Pressed && !keyEvent.Echo)
+        {
+            if (keyEvent.Keycode == Key.F11)
+            {
+                DisplayServer.WindowMode mode = DisplayServer.WindowGetMode();
+                if (mode == DisplayServer.WindowMode.Fullscreen)
+                {
+                    DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+                }
+                else
+                {
+                    DisplayServer.WindowSetMode(DisplayServer.WindowMode.Fullscreen);
+                }
+            }
+            else if (keyEvent.Keycode == Key.Key1)
+            {
+                DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+                DisplayServer.WindowSetSize(new Vector2I(960, 640));
+            }
+            else if (keyEvent.Keycode == Key.Key2)
+            {
+                DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+                DisplayServer.WindowSetSize(new Vector2I(1920, 1080));
+            }
+            else if (keyEvent.Keycode == Key.Key3)
+            {
+                DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+                DisplayServer.WindowSetSize(new Vector2I(2560, 1440));
+            }
+            else if (keyEvent.Keycode == Key.Key4)
+            {
+                DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+                DisplayServer.WindowSetSize(new Vector2I(3840, 2160));
+            }
+            else if (keyEvent.Keycode == Key.Escape || keyEvent.Keycode == Key.P)
+            {
+                if (_state == GameState.Playing)
+                {
+                    _state = GameState.Paused;
+                    _assetMgr.StopMusic();
+                }
+                else if (_state == GameState.Paused)
+                {
+                    _state = GameState.Playing;
+                    _assetMgr.PlayMusic("BabyMonkeyLoopable.mp3", true);
+                }
+            }
+            else if (_state == GameState.Menu)
+            {
+                if (keyEvent.Keycode == Key.Space || keyEvent.Keycode == Key.Enter)
+                {
+                    StartGame();
+                }
+            }
+            else if (_state == GameState.Playing)
+            {
+                if (keyEvent.Keycode == Key.A || keyEvent.Keycode == Key.Left || keyEvent.Keycode == Key.W || keyEvent.Keycode == Key.Up)
+                {
+                    _hero.PressMonkeyJump();
+                }
+                else if (keyEvent.Keycode == Key.D || keyEvent.Keycode == Key.Right || keyEvent.Keycode == Key.Space || keyEvent.Keycode == Key.Down)
+                {
+                    _hero.PressPigJump();
+                }
+            }
+            else if (_state == GameState.GameOver)
+            {
+                if (keyEvent.Keycode == Key.Space || keyEvent.Keycode == Key.Enter || keyEvent.Keycode == Key.R)
+                {
+                    StartGame();
+                }
+                else if (keyEvent.Keycode == Key.M || keyEvent.Keycode == Key.Escape)
+                {
+                    StartMenu();
+                }
+            }
+        }
+        else if (@event is InputEventKey keyUpEvent && !keyUpEvent.Pressed)
+        {
+            if (_state == GameState.Playing)
+            {
+                if (keyUpEvent.Keycode == Key.A || keyUpEvent.Keycode == Key.Left || keyUpEvent.Keycode == Key.W || keyUpEvent.Keycode == Key.Up)
+                {
+                    _hero.ReleaseMonkeyJump();
+                }
+                else if (keyUpEvent.Keycode == Key.D || keyUpEvent.Keycode == Key.Right || keyUpEvent.Keycode == Key.Space || keyUpEvent.Keycode == Key.Down)
+                {
+                    _hero.ReleasePigJump();
+                }
+            }
+        }
+        else if (@event is InputEventMouseButton mouseEvent && mouseEvent.Pressed)
+        {
+            Vector2 m = GetLocalMousePosition();
+            if (m.X >= 0 && m.X < viewW && m.Y >= 0 && m.Y < viewH)
+            {
+                if (mouseEvent.ButtonIndex == MouseButton.Left)
+                {
+                    if (_state == GameState.Menu)
+                    {
+                        if (_playBtnRect.HasPoint(m))
+                        {
+                            StartGame();
+                        }
+                    }
+                    else if (_state == GameState.Playing)
+                    {
+                        if (_pauseBtnRect.HasPoint(m))
+                        {
+                            _state = GameState.Paused;
+                            _assetMgr.StopMusic();
+                        }
+                        else if (m.X < viewW * 0.5f)
+                        {
+                            _hero.PressMonkeyJump();
+                        }
+                        else
+                        {
+                            _hero.PressPigJump();
+                        }
+                    }
+                    else if (_state == GameState.Paused)
+                    {
+                        if (_resumeBtnRect.HasPoint(m))
+                        {
+                            _state = GameState.Playing;
+                            _assetMgr.PlayMusic("BabyMonkeyLoopable.mp3", true);
+                        }
+                        else if (_restartPauseBtnRect.HasPoint(m))
+                        {
+                            StartGame();
+                        }
+                        else if (_quitPauseBtnRect.HasPoint(m))
+                        {
+                            StartMenu();
+                        }
+                    }
+                    else if (_state == GameState.GameOver)
+                    {
+                        if (_replayBtnRect.HasPoint(m))
+                        {
+                            StartGame();
+                        }
+                        else if (_mainMenuBtnRect.HasPoint(m))
+                        {
+                            StartMenu();
+                        }
+                    }
+                }
+                else if (mouseEvent.ButtonIndex == MouseButton.Right)
+                {
+                    if (_state == GameState.Playing)
+                    {
+                        _hero.PressPigJump();
+                    }
+                }
+            }
+        }
+        else if (@event is InputEventMouseButton mouseUpEvent && !mouseUpEvent.Pressed)
+        {
+            Vector2 m = GetLocalMousePosition();
+            if (_state == GameState.Playing)
+            {
+                if (mouseUpEvent.ButtonIndex == MouseButton.Left)
+                {
+                    if (m.X < viewW * 0.5f)
+                    {
+                        _hero.ReleaseMonkeyJump();
+                    }
+                    else
+                    {
+                        _hero.ReleasePigJump();
+                    }
+                }
+                else if (mouseUpEvent.ButtonIndex == MouseButton.Right)
+                {
+                    _hero.ReleasePigJump();
+                }
+            }
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        float dt = Mathf.Min(0.05f, (float)delta);
+        Vector2 viewSize = GetViewportRect().Size;
+        float viewW = viewSize.X;
+        float viewH = viewSize.Y;
+        float groundY = BaseGroundY;
+
+        _hero.GroundY = groundY;
+        _levelMgr.GroundY = groundY;
+
+        if (_state == GameState.Loading)
+        {
+            _loadingTimer += dt;
+            if (_loadingTimer >= 0.8f)
+            {
+                StartMenu();
+            }
+        }
+        else if (_state == GameState.Menu)
+        {
+            UpdateParallax(dt, 150.0f);
+            _menuAnimTimer += dt;
+            if (_menuAnimTimer >= 0.08f)
+            {
+                _menuAnimTimer = 0.0f;
+                _menuAnimFrame = (_menuAnimFrame + 1) % 7;
+            }
+        }
+        else if (_state == GameState.Playing)
+        {
+            float speedMult = 1.0f + (_levelMgr.DifficultyLevel * 0.03f);
+            if (_hero.IsInvincible)
+            {
+                speedMult *= 1.25f;
+            }
+            _currentSpeed = _baseSpeed * speedMult;
+            UpdateParallax(dt, _currentSpeed);
+            _hero.Update(dt);
+
+            if (!_hero.IsCrashing)
+            {
+                _score += (int)(_currentSpeed * dt * 0.5f);
+                _levelMgr.Update(dt, _currentSpeed);
+
+                if (_streak > 0)
+                {
+                    _comboTimer -= dt;
+                    if (_comboTimer <= 0.0f)
+                    {
+                        _streak = 0;
+                    }
+                }
+
+                Rect2 pigBox = _hero.GetPigRect();
+                Rect2 monkeyBox = _hero.GetMonkeyRect();
+
+                for (int i = 0; i < _levelMgr.ActiveEntities.Count; i++)
+                {
+                    LevelItem ent = _levelMgr.ActiveEntities[i];
+                    if (ent.Collected || ent.Exploded)
+                    {
+                        continue;
+                    }
+
+                    if (ent.IsObstacle)
+                    {
+                        Rect2 obsBox = _levelMgr.GetObstacleCollider(ent);
+                        bool collidesPig = pigBox.Intersects(obsBox);
+                        bool collidesMonkey = monkeyBox.Intersects(obsBox);
+
+                        if (collidesPig || collidesMonkey)
+                        {
+                            if (_hero.IsInvincible)
+                            {
+                                _levelMgr.ExplodeObstacle(ent);
+                                _score += 250;
+                            }
+                            else
+                            {
+                                _hero.Crash();
+                                _levelMgr.ExplodeObstacle(ent);
+                                break;
+                            }
+                        }
+                    }
+                    else if (ent.IsPickup)
+                    {
+                        Rect2 itemBox = _levelMgr.GetPickupCollider(ent);
+                        if (pigBox.Intersects(itemBox) || monkeyBox.Intersects(itemBox))
+                        {
+                            ent.Collected = true;
+                            string pType = (ent.Prefab ?? "").ToLowerInvariant();
+                            if (pType.Contains("banana"))
+                            {
+                                if (pType.Contains("ripe"))
+                                {
+                                    _score += 200;
+                                    _assetMgr.PlaySound("score_ring_ripe.wav");
+                                }
+                                else
+                                {
+                                    _score += 100;
+                                    _assetMgr.PlaySound("score_ring.wav");
+                                }
+                                _streak++;
+                                _comboTimer = 4.0f;
+                                if (_streak > _longestStreak)
+                                {
+                                    _longestStreak = _streak;
+                                }
+                            }
+                            else if (pType.Contains("coin"))
+                            {
+                                _coins++;
+                                _score += 50;
+                                _assetMgr.PlaySound("coin.wav");
+                            }
+                            else if (pType.Contains("pepper"))
+                            {
+                                _hero.MakeInvincible(8.0f);
+                                _score += 300;
+                                _assetMgr.PlaySound("score_ring_pepper.wav");
+                            }
+                        }
+                    }
+                }
+            }
+            else
+            {
+                _hero.Update(dt);
+                if (_hero.CrashTimer >= 1.8f)
+                {
+                    TriggerGameOver();
+                }
+            }
+        }
+
+        QueueRedraw();
+    }
+
+    private void UpdateParallax(float dt, float speed)
+    {
+        _bgXMountains = (_bgXMountains + 10.0f * dt) % 480.0f;
+        _bgXHills = (_bgXHills + 30.0f * dt) % 480.0f;
+        _bgXTrees = (_bgXTrees + 50.0f * dt) % 480.0f;
+        _bgXGrass = (_bgXGrass + speed * dt) % 480.0f;
+    }
+
+    private void DrawParallax(float viewW, float viewH)
+    {
+        float groundY = BaseGroundY;
+        Texture2D sky = _assetMgr.GetTexture("sky.png", "map_images.kss");
+        if (sky != null)
+        {
+            float sx = 0.0f;
+            while (sx < viewW)
+            {
+                DrawTexture(sky, new Vector2(sx, 0.0f));
+                sx += sky.GetWidth();
+            }
+        }
+
+        Texture2D mountains = _assetMgr.GetTexture("mountains.png", "map_images.kss");
+        if (mountains != null)
+        {
+            float mx = -_bgXMountains;
+            float my = groundY - 180.0f;
+            while (mx < viewW)
+            {
+                DrawTexture(mountains, new Vector2(mx, my));
+                mx += mountains.GetWidth();
+            }
+        }
+
+        Texture2D hills = _assetMgr.GetTexture("hills.png", "map_images.kss");
+        if (hills != null)
+        {
+            float hx = -_bgXHills;
+            float hy = groundY - 140.0f;
+            while (hx < viewW)
+            {
+                DrawTexture(hills, new Vector2(hx, hy));
+                hx += hills.GetWidth();
+            }
+        }
+
+        Texture2D trees = _assetMgr.GetTexture("trees.png", "map_images.kss");
+        if (trees != null)
+        {
+            float tx = -_bgXTrees;
+            float ty = groundY - 140.0f;
+            while (tx < viewW)
+            {
+                DrawTexture(trees, new Vector2(tx, ty));
+                tx += trees.GetWidth();
+            }
+        }
+
+        Texture2D terrain = _assetMgr.GetTexture("grass_terrain.png", "map_images.kss");
+        if (terrain != null)
+        {
+            float gx = -_bgXGrass;
+            float gy = groundY - 3.0f;
+            while (gx < viewW)
+            {
+                DrawTexture(terrain, new Vector2(gx, gy));
+                gx += terrain.GetWidth();
+            }
+        }
+    }
+
+    private void DrawForegroundGrass(float viewW, float viewH)
+    {
+        float groundY = BaseGroundY;
+        Texture2D fgGrass = _assetMgr.GetTexture("grass_texture.png", "map_images.kss");
+        if (fgGrass != null)
+        {
+            float gx = -_bgXGrass;
+            float gy = groundY - 2.0f;
+            while (gx < viewW)
+            {
+                DrawTexture(fgGrass, new Vector2(gx, gy));
+                gx += fgGrass.GetWidth();
+            }
+        }
+    }
+
+    private void DrawHud(float viewW, float viewH)
+    {
+        _pauseBtnRect = new Rect2(16.0f, 16.0f, 38.0f, 38.0f);
+        Texture2D pauseSpr = _assetMgr.GetTexture("pause_btn.png", "menus/ui_sprite_sheet.kss");
+        if (pauseSpr != null)
+        {
+            DrawTexture(pauseSpr, _pauseBtnRect.Position);
+        }
+
+        Texture2D coinSpr = _assetMgr.GetTexture("coins_collected_icon.png", "menus/ui_sprite_sheet.kss") ?? _assetMgr.GetTexture("coin.png", "map_images.kss");
+        if (coinSpr != null)
+        {
+            DrawTexture(coinSpr, new Vector2(62.0f, 20.0f));
+            Font tekFont = _assetMgr.GetFont("tekton_17");
+            DrawString(tekFont, new Vector2(62.0f + coinSpr.GetWidth() + 6.0f, 36.0f), _coins.ToString(), HorizontalAlignment.Left, -1.0f, 17, Colors.White);
+        }
+
+        Font scoreFont = _assetMgr.GetFont("hvd_22");
+        string scoreStr = $"SCORE: {_score}";
+        Vector2 scoreSz = scoreFont.GetStringSize(scoreStr, HorizontalAlignment.Left, -1.0f, 22);
+        DrawString(scoreFont, new Vector2(viewW - scoreSz.X - 16.0f, 28.0f), scoreStr, HorizontalAlignment.Left, -1.0f, 22, Colors.White);
+
+        if (_streak > 1)
+        {
+            Font comboFont = _assetMgr.GetFont("hvd_20_wht");
+            string streakStr = $"x{_streak}";
+            Vector2 streakSz = comboFont.GetStringSize(streakStr, HorizontalAlignment.Left, -1.0f, 20);
+            Texture2D bananaIcon = _assetMgr.GetTexture("banana_streak_icon.png", "menus/ui_sprite_sheet.kss");
+            if (bananaIcon != null)
+            {
+                DrawTexture(bananaIcon, new Vector2(viewW - streakSz.X - bananaIcon.GetWidth() - 22.0f, 36.0f));
+            }
+            DrawString(comboFont, new Vector2(viewW - streakSz.X - 16.0f, 52.0f), streakStr, HorizontalAlignment.Left, -1.0f, 20, Colors.White);
+        }
+
+        Texture2D mBtn = _assetMgr.GetTexture("monkey_jump_btn.png", "menus/ui_sprite_sheet.kss");
+        if (mBtn != null)
+        {
+            DrawTexture(mBtn, new Vector2(16.0f, viewH - 96.0f));
+        }
+
+        Texture2D pBtn = _assetMgr.GetTexture("pig_jump_btn.png", "menus/ui_sprite_sheet.kss");
+        if (pBtn != null)
+        {
+            DrawTexture(pBtn, new Vector2(viewW - pBtn.GetWidth() - 16.0f, viewH - 96.0f));
+        }
+
+        if (_hero.IsInvincible)
+        {
+            float barW = 100.0f * (_hero.InvincibleTimer / 8.0f);
+            float barX = (viewW - 100.0f) * 0.5f;
+            DrawRect(new Rect2(barX, 16.0f, barW, 8.0f), new Color(1.0f, 0.2f, 0.0f));
+            DrawRect(new Rect2(barX, 16.0f, 100.0f, 8.0f), Colors.White, false, 1.0f);
+            Font tekFont = _assetMgr.GetFont("tekton_17");
+            Vector2 bSz = tekFont.GetStringSize("BOOST!", HorizontalAlignment.Left, -1.0f, 17);
+            DrawString(tekFont, new Vector2((viewW - bSz.X) * 0.5f, 36.0f), "BOOST!", HorizontalAlignment.Left, -1.0f, 17, Colors.Yellow);
+        }
+    }
+
+    private void DrawLoadingScreen(float viewW, float viewH)
+    {
+        DrawRect(new Rect2(0.0f, 0.0f, viewW, viewH), new Color(0.12f, 0.08f, 0.05f));
+
+        float cx = viewW * 0.5f;
+        Font hvdBig = _assetMgr.GetFont("hvd_44");
+        string title = "BABY MONKEY";
+        Vector2 tSz = hvdBig.GetStringSize(title, HorizontalAlignment.Left, -1.0f, 44);
+        DrawString(hvdBig, new Vector2(cx - tSz.X * 0.5f, 90.0f), title, HorizontalAlignment.Left, -1.0f, 44, Colors.Gold);
+
+        Font hvdMed = _assetMgr.GetFont("hvd_22");
+        string sub = "Loading Game...";
+        Vector2 sSz = hvdMed.GetStringSize(sub, HorizontalAlignment.Left, -1.0f, 22);
+        DrawString(hvdMed, new Vector2(cx - sSz.X * 0.5f, 145.0f), sub, HorizontalAlignment.Left, -1.0f, 22, Colors.White);
+
+        float barProg = Mathf.Clamp(_loadingTimer / 0.8f, 0.0f, 1.0f);
+        float barX = cx - 100.0f;
+        DrawRect(new Rect2(barX, 180.0f, 200.0f * barProg, 10.0f), Colors.Orange);
+        DrawRect(new Rect2(barX, 180.0f, 200.0f, 10.0f), Colors.White, false, 1.5f);
+    }
+
+    private void DrawMenu(float viewW, float viewH)
+    {
+        DrawParallax(viewW, viewH);
+
+        float cx = viewW * 0.5f;
+        float groundY = BaseGroundY;
+        float pigMenuX = cx;
+        float monkeyMenuX = pigMenuX - 23.0f;
+
+        Texture2D pigSpr = _assetMgr.GetTexture($"pig_run_{(_menuAnimFrame % 7) + 1}.png", "pig_frames.kss");
+        if (pigSpr != null)
+        {
+            Vector2 pos = new Vector2(pigMenuX - pigSpr.GetWidth() * 0.5f, groundY - pigSpr.GetHeight());
+            DrawTexture(pigSpr, pos);
+        }
+
+        Texture2D monkeySpr = _assetMgr.GetTexture($"monkey_ride_{(_menuAnimFrame % 7) + 1}.png", "monkey_frames_iphone.kss");
+        if (monkeySpr != null)
+        {
+            Vector2 pos = new Vector2(monkeyMenuX - monkeySpr.GetWidth() * 0.5f, (groundY - 42.0f) - monkeySpr.GetHeight());
+            DrawTexture(monkeySpr, pos);
+        }
+
+        Font hvdBig = _assetMgr.GetFont("hvd_44");
+        string title = "BABY MONKEY";
+        Vector2 t1Sz = hvdBig.GetStringSize(title, HorizontalAlignment.Left, -1.0f, 44);
+        DrawString(hvdBig, new Vector2(cx - t1Sz.X * 0.5f, 38.0f), title, HorizontalAlignment.Left, -1.0f, 44, Colors.Gold);
+
+        Font hvdMed = _assetMgr.GetFont("hvd_22");
+        string sub = "Riding Backwards On A Pig";
+        Vector2 t2Sz = hvdMed.GetStringSize(sub, HorizontalAlignment.Left, -1.0f, 22);
+        DrawString(hvdMed, new Vector2(cx - t2Sz.X * 0.5f, 72.0f), sub, HorizontalAlignment.Left, -1.0f, 22, Colors.White);
+
+        _playBtnRect = new Rect2(cx - 70.0f, 102.0f, 140.0f, 78.0f);
+        Texture2D playSpr = _assetMgr.GetTexture("play_btn.png", "menus/ui_sprite_sheet.kss");
+        if (playSpr != null)
+        {
+            DrawTextureRect(playSpr, _playBtnRect, false);
+        }
+
+        Font tek = _assetMgr.GetFont("tekton_17");
+        string hint1 = "[A] / Click Left: Baby Monkey Jump";
+        string hint2 = "[D] / Space / Click Right: Pig Jump";
+        Vector2 h1Sz = tek.GetStringSize(hint1, HorizontalAlignment.Left, -1.0f, 17);
+        Vector2 h2Sz = tek.GetStringSize(hint2, HorizontalAlignment.Left, -1.0f, 17);
+        DrawString(tek, new Vector2(cx - h1Sz.X * 0.5f, 250.0f), hint1, HorizontalAlignment.Left, -1.0f, 17, Colors.White);
+        DrawString(tek, new Vector2(cx - h2Sz.X * 0.5f, 272.0f), hint2, HorizontalAlignment.Left, -1.0f, 17, Colors.White);
+
+        if (_highScore > 0)
+        {
+            string hs = $"BEST SCORE: {_highScore}";
+            Vector2 hsSz = tek.GetStringSize(hs, HorizontalAlignment.Left, -1.0f, 17);
+            DrawString(tek, new Vector2(cx - hsSz.X * 0.5f, 296.0f), hs, HorizontalAlignment.Left, -1.0f, 17, Colors.Yellow);
+        }
+    }
+
+    private void DrawPaused(float viewW, float viewH)
+    {
+        DrawRect(new Rect2(0.0f, 0.0f, viewW, viewH), new Color(0.0f, 0.0f, 0.0f, 0.65f));
+
+        float cx = viewW * 0.5f;
+        Font hvdBig = _assetMgr.GetFont("hvd_44");
+        string pTitle = "PAUSED";
+        Vector2 pSz = hvdBig.GetStringSize(pTitle, HorizontalAlignment.Left, -1.0f, 44);
+        DrawString(hvdBig, new Vector2(cx - pSz.X * 0.5f, 65.0f), pTitle, HorizontalAlignment.Left, -1.0f, 44, Colors.Gold);
+
+        Font hvdMed = _assetMgr.GetFont("hvd_22");
+        string rTxt = "RESUME";
+        string rstTxt = "RESTART";
+        string qTxt = "MAIN MENU";
+
+        _resumeBtnRect = new Rect2(cx - 70.0f, 110.0f, 140.0f, 36.0f);
+        _restartPauseBtnRect = new Rect2(cx - 70.0f, 160.0f, 140.0f, 36.0f);
+        _quitPauseBtnRect = new Rect2(cx - 70.0f, 210.0f, 140.0f, 36.0f);
+
+        DrawRect(_resumeBtnRect, new Color(0.24f, 0.16f, 0.08f), true);
+        DrawRect(_resumeBtnRect, Colors.Gold, false, 2.0f);
+        Vector2 rSz = hvdMed.GetStringSize(rTxt, HorizontalAlignment.Left, -1.0f, 22);
+        DrawString(hvdMed, new Vector2(_resumeBtnRect.Position.X + (_resumeBtnRect.Size.X - rSz.X) * 0.5f, _resumeBtnRect.Position.Y + 26.0f), rTxt, HorizontalAlignment.Left, -1.0f, 22, Colors.White);
+
+        DrawRect(_restartPauseBtnRect, new Color(0.24f, 0.16f, 0.08f), true);
+        DrawRect(_restartPauseBtnRect, Colors.Gold, false, 2.0f);
+        Vector2 rstSz = hvdMed.GetStringSize(rstTxt, HorizontalAlignment.Left, -1.0f, 22);
+        DrawString(hvdMed, new Vector2(_restartPauseBtnRect.Position.X + (_restartPauseBtnRect.Size.X - rstSz.X) * 0.5f, _restartPauseBtnRect.Position.Y + 26.0f), rstTxt, HorizontalAlignment.Left, -1.0f, 22, Colors.White);
+
+        DrawRect(_quitPauseBtnRect, new Color(0.24f, 0.16f, 0.08f), true);
+        DrawRect(_quitPauseBtnRect, Colors.Gold, false, 2.0f);
+        Vector2 qSz = hvdMed.GetStringSize(qTxt, HorizontalAlignment.Left, -1.0f, 22);
+        DrawString(hvdMed, new Vector2(_quitPauseBtnRect.Position.X + (_quitPauseBtnRect.Size.X - qSz.X) * 0.5f, _quitPauseBtnRect.Position.Y + 26.0f), qTxt, HorizontalAlignment.Left, -1.0f, 22, Colors.White);
+    }
+
+    private void DrawGameOver(float viewW, float viewH)
+    {
+        DrawRect(new Rect2(0.0f, 0.0f, viewW, viewH), new Color(0.0f, 0.0f, 0.0f, 0.65f));
+
+        float cx = viewW * 0.5f;
+        float cy = viewH * 0.5f;
+
+        Texture2D bgPopup = _assetMgr.GetTexture("game_over_background.png", "menus/ui_sprite_sheet.kss");
+        if (bgPopup != null)
+        {
+            Vector2 pPos = new Vector2(cx - bgPopup.GetWidth() * 0.5f, cy - bgPopup.GetHeight() * 0.5f - 10.0f);
+            DrawTexture(bgPopup, pPos);
+        }
+
+        Font hvdBig = _assetMgr.GetFont("hvd_44");
+        string goTitle = "GAME OVER";
+        Vector2 goSz = hvdBig.GetStringSize(goTitle, HorizontalAlignment.Left, -1.0f, 44);
+        DrawString(hvdBig, new Vector2(cx - goSz.X * 0.5f, cy - 72.0f), goTitle, HorizontalAlignment.Left, -1.0f, 44, Colors.Gold);
+
+        Font hvdMed = _assetMgr.GetFont("hvd_22");
+        string sLbl = $"SCORE: {_score}";
+        Vector2 sSz = hvdMed.GetStringSize(sLbl, HorizontalAlignment.Left, -1.0f, 22);
+        DrawString(hvdMed, new Vector2(cx - sSz.X * 0.5f, cy - 24.0f), sLbl, HorizontalAlignment.Left, -1.0f, 22, Colors.White);
+
+        string hsLbl = $"BEST SCORE: {_highScore}";
+        Vector2 hsSz = hvdMed.GetStringSize(hsLbl, HorizontalAlignment.Left, -1.0f, 22);
+        DrawString(hvdMed, new Vector2(cx - hsSz.X * 0.5f, cy + 6.0f), hsLbl, HorizontalAlignment.Left, -1.0f, 22, Colors.Gold);
+
+        Font tek = _assetMgr.GetFont("tekton_17");
+        string strkTxt = $"Max Streak: x{_longestStreak}    Total Coins: {_coins}";
+        Vector2 strkSz = tek.GetStringSize(strkTxt, HorizontalAlignment.Left, -1.0f, 17);
+        DrawString(tek, new Vector2(cx - strkSz.X * 0.5f, cy + 34.0f), strkTxt, HorizontalAlignment.Left, -1.0f, 17, Colors.White);
+
+        _mainMenuBtnRect = new Rect2(cx - 130.0f, cy + 48.0f, 120.0f, 50.0f);
+        Texture2D menuSpr = _assetMgr.GetTexture("main_menu_btn.png", "menus/ui_sprite_sheet.kss");
+        if (menuSpr != null)
+        {
+            DrawTextureRect(menuSpr, _mainMenuBtnRect, false);
+        }
+
+        _replayBtnRect = new Rect2(cx + 10.0f, cy + 48.0f, 120.0f, 50.0f);
+        Texture2D repSpr = _assetMgr.GetTexture("replay_btn.png", "menus/ui_sprite_sheet.kss");
+        if (repSpr != null)
+        {
+            DrawTextureRect(repSpr, _replayBtnRect, false);
+        }
+
+        string khint = "[SPACE] Replay   |   [M] Main Menu";
+        Vector2 kSz = tek.GetStringSize(khint, HorizontalAlignment.Left, -1.0f, 17);
+        DrawString(tek, new Vector2(cx - kSz.X * 0.5f, cy + 120.0f), khint, HorizontalAlignment.Left, -1.0f, 17, Colors.White);
+    }
+
+    public override void _Draw()
+    {
+        Vector2 viewSize = GetViewportRect().Size;
+        float viewW = viewSize.X;
+        float viewH = viewSize.Y;
+
+        if (_state == GameState.Loading)
+        {
+            DrawLoadingScreen(viewW, viewH);
+        }
+        else if (_state == GameState.Menu)
+        {
+            DrawMenu(viewW, viewH);
+        }
+        else
+        {
+            DrawParallax(viewW, viewH);
+            _levelMgr.Draw(this);
+            _hero.Draw(this);
+            DrawForegroundGrass(viewW, viewH);
+            DrawHud(viewW, viewH);
+
+            if (_state == GameState.Paused)
+            {
+                DrawPaused(viewW, viewH);
+            }
+            else if (_state == GameState.GameOver)
+            {
+                DrawGameOver(viewW, viewH);
+            }
+        }
+    }
+}

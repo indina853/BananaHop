@@ -1,0 +1,509 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+
+namespace BabyMonkey;
+
+public class Particle
+{
+    public float X;
+    public float Y;
+    public float Vx;
+    public float Vy;
+    public float Radius;
+    public float Life;
+    public float MaxLife;
+    public Color Color;
+}
+
+public class Hero
+{
+    private readonly AssetManager _assetMgr;
+    private readonly RandomNumberGenerator _rng = new RandomNumberGenerator();
+
+    public float BaseX { get; set; } = 150.0f;
+    public float GroundY { get; set; } = 240.0f;
+
+    public float PigAltitude { get; private set; }
+    public float PigVy { get; private set; }
+    public bool PigIsJumping { get; private set; }
+    public bool PigGrounded { get; private set; } = true;
+    public bool PigJumpPressed { get; private set; }
+    private float _pigJumpBufferTimer;
+
+    public float MonkeyAltitude { get; private set; }
+    public float MonkeyVy { get; private set; }
+    public bool MonkeyIsJumping { get; private set; }
+    public bool MonkeyGrounded { get; private set; } = true;
+    public bool MonkeyJumpPressed { get; private set; }
+    private float _monkeyJumpBufferTimer;
+
+    public bool MonkeyBouncing { get; private set; }
+    public int BounceFrameIdx { get; private set; }
+    public float BounceTimer { get; private set; }
+
+    public float AnimTimer { get; private set; }
+    public int AnimFrame { get; private set; }
+
+    public float WarbleTimer { get; private set; } = 5.0f;
+    public float ScreechTimer { get; private set; } = 7.0f;
+
+    public float DustTimer { get; private set; }
+    public List<Particle> DustParticles { get; } = new List<Particle>();
+
+    public bool IsCrashing { get; private set; }
+    public float CrashTimer { get; private set; }
+    public float CrashRot { get; private set; }
+    public float MonkeyCrashX { get; private set; } = -23.0f;
+    public float MonkeyCrashY { get; private set; }
+    public float MonkeyCrashVx { get; private set; } = 140.0f;
+    public float MonkeyCrashVy { get; private set; } = 420.0f;
+    public float MonkeyCrashRot { get; private set; }
+
+    public bool IsInvincible { get; private set; }
+    public float InvincibleTimer { get; private set; }
+    public List<Particle> FlameParticles { get; } = new List<Particle>();
+
+    public Hero(AssetManager assetMgr)
+    {
+        _assetMgr = assetMgr;
+        _rng.Randomize();
+    }
+
+    public void Reset()
+    {
+        PigAltitude = 0.0f;
+        PigVy = 0.0f;
+        PigIsJumping = false;
+        PigGrounded = true;
+        PigJumpPressed = false;
+        _pigJumpBufferTimer = 0.0f;
+
+        MonkeyAltitude = 0.0f;
+        MonkeyVy = 0.0f;
+        MonkeyIsJumping = false;
+        MonkeyGrounded = true;
+        MonkeyJumpPressed = false;
+        _monkeyJumpBufferTimer = 0.0f;
+
+        MonkeyBouncing = false;
+        BounceFrameIdx = 0;
+        BounceTimer = 0.0f;
+
+        AnimTimer = 0.0f;
+        AnimFrame = 0;
+
+        WarbleTimer = _rng.RandfRange(3.0f, 7.0f);
+        ScreechTimer = _rng.RandfRange(4.0f, 8.0f);
+
+        DustTimer = 0.0f;
+        DustParticles.Clear();
+
+        IsCrashing = false;
+        CrashTimer = 0.0f;
+        CrashRot = 0.0f;
+        MonkeyCrashX = -23.0f;
+        MonkeyCrashY = 42.0f;
+        MonkeyCrashVx = 140.0f;
+        MonkeyCrashVy = 420.0f;
+        MonkeyCrashRot = 0.0f;
+
+        IsInvincible = false;
+        InvincibleTimer = 0.0f;
+        FlameParticles.Clear();
+    }
+
+    public void PressPigJump()
+    {
+        if (IsCrashing)
+        {
+            return;
+        }
+
+        PigJumpPressed = true;
+        if (PigGrounded)
+        {
+            ExecutePigJump();
+        }
+        else
+        {
+            _pigJumpBufferTimer = 0.12f;
+        }
+    }
+
+    private void ExecutePigJump()
+    {
+        PigGrounded = false;
+        PigIsJumping = true;
+        PigVy = 620.0f;
+        _pigJumpBufferTimer = 0.0f;
+        _assetMgr.PlaySound("pig_boing.wav");
+    }
+
+    public void ReleasePigJump()
+    {
+        PigJumpPressed = false;
+        if (PigIsJumping && PigVy > 260.0f)
+        {
+            PigVy = 260.0f;
+        }
+    }
+
+    public void PressMonkeyJump()
+    {
+        if (IsCrashing)
+        {
+            return;
+        }
+
+        MonkeyJumpPressed = true;
+        if (MonkeyGrounded)
+        {
+            ExecuteMonkeyJump();
+        }
+        else
+        {
+            _monkeyJumpBufferTimer = 0.12f;
+        }
+    }
+
+    private void ExecuteMonkeyJump()
+    {
+        MonkeyGrounded = false;
+        MonkeyIsJumping = true;
+        MonkeyBouncing = false;
+        MonkeyVy = 560.0f;
+        _monkeyJumpBufferTimer = 0.0f;
+        _assetMgr.PlaySound("monkey_boing.wav");
+    }
+
+    public void ReleaseMonkeyJump()
+    {
+        MonkeyJumpPressed = false;
+        if (MonkeyIsJumping && MonkeyVy > 240.0f)
+        {
+            MonkeyVy = 240.0f;
+        }
+    }
+
+    public void MakeInvincible(float duration = 8.0f)
+    {
+        IsInvincible = true;
+        InvincibleTimer = duration;
+    }
+
+    public void Crash()
+    {
+        if (IsCrashing)
+        {
+            return;
+        }
+
+        IsCrashing = true;
+        CrashTimer = 0.0f;
+        MonkeyCrashX = -23.0f;
+        MonkeyCrashY = 42.0f + MonkeyAltitude;
+        MonkeyCrashVx = 180.0f;
+        MonkeyCrashVy = 450.0f;
+        _assetMgr.PlaySound("Baby Monkey Wahhh (v1).wav");
+        _assetMgr.PlaySound("splat8.wav");
+    }
+
+    public void Update(float dt)
+    {
+        if (IsCrashing)
+        {
+            CrashTimer += dt;
+            CrashRot = Mathf.Min(Mathf.Pi * 0.5f, CrashRot + Mathf.Pi * 2.0f * dt);
+            MonkeyCrashX += MonkeyCrashVx * dt;
+            MonkeyCrashY += MonkeyCrashVy * dt;
+            MonkeyCrashVy -= 1000.0f * dt;
+            MonkeyCrashRot += Mathf.Pi * 2.5f * dt;
+            if (MonkeyCrashY < 0.0f)
+            {
+                MonkeyCrashY = 0.0f;
+                MonkeyCrashVx = Mathf.Max(0.0f, MonkeyCrashVx - 300.0f * dt);
+            }
+            return;
+        }
+
+        if (_pigJumpBufferTimer > 0.0f)
+        {
+            _pigJumpBufferTimer -= dt;
+            if (PigGrounded && _pigJumpBufferTimer > 0.0f)
+            {
+                ExecutePigJump();
+            }
+        }
+
+        if (_monkeyJumpBufferTimer > 0.0f)
+        {
+            _monkeyJumpBufferTimer -= dt;
+            if (MonkeyGrounded && _monkeyJumpBufferTimer > 0.0f)
+            {
+                ExecuteMonkeyJump();
+            }
+        }
+
+        if (IsInvincible)
+        {
+            InvincibleTimer -= dt;
+            if (InvincibleTimer <= 0.0f)
+            {
+                IsInvincible = false;
+            }
+
+            if (_rng.Randf() < 0.4f)
+            {
+                FlameParticles.Add(new Particle
+                {
+                    X = BaseX + _rng.RandfRange(-30.0f, 20.0f),
+                    Y = (GroundY - PigAltitude) - _rng.RandfRange(10.0f, 40.0f),
+                    Vx = _rng.RandfRange(-100.0f, -30.0f),
+                    Vy = _rng.RandfRange(-20.0f, 30.0f),
+                    Radius = _rng.RandfRange(3.0f, 7.0f),
+                    Life = 0.35f,
+                    MaxLife = 0.35f,
+                    Color = new Color(1.0f, _rng.RandfRange(0.2f, 0.8f), 0.0f, 0.8f)
+                });
+            }
+        }
+
+        for (int i = FlameParticles.Count - 1; i >= 0; i--)
+        {
+            Particle fp = FlameParticles[i];
+            fp.X += fp.Vx * dt;
+            fp.Y += fp.Vy * dt;
+            fp.Life -= dt;
+            if (fp.Life <= 0.0f)
+            {
+                FlameParticles.RemoveAt(i);
+            }
+        }
+
+        AnimTimer += dt;
+        if (AnimTimer >= 0.08f)
+        {
+            AnimTimer = 0.0f;
+            AnimFrame = (AnimFrame + 1) % 7;
+        }
+
+        if (!PigGrounded)
+        {
+            PigAltitude += PigVy * dt;
+            PigVy -= 1100.0f * dt;
+            if (PigAltitude <= 0.0f)
+            {
+                PigAltitude = 0.0f;
+                PigVy = 0.0f;
+                PigGrounded = true;
+                PigIsJumping = false;
+            }
+        }
+        else
+        {
+            PigAltitude = 0.0f;
+        }
+
+        if (!MonkeyGrounded)
+        {
+            MonkeyAltitude += MonkeyVy * dt;
+            MonkeyVy -= 1050.0f * dt;
+            if (MonkeyAltitude <= 0.0f)
+            {
+                MonkeyAltitude = 0.0f;
+                MonkeyVy = 0.0f;
+                MonkeyGrounded = true;
+                MonkeyIsJumping = false;
+                MonkeyBouncing = true;
+                BounceFrameIdx = 0;
+                BounceTimer = 0.0f;
+            }
+        }
+        else
+        {
+            MonkeyAltitude = 0.0f;
+        }
+
+        if (MonkeyBouncing)
+        {
+            BounceTimer += dt;
+            if (BounceTimer >= 0.06f)
+            {
+                BounceTimer = 0.0f;
+                BounceFrameIdx++;
+                if (BounceFrameIdx >= 5)
+                {
+                    MonkeyBouncing = false;
+                }
+            }
+        }
+
+        if (PigGrounded)
+        {
+            DustTimer += dt;
+            if (DustTimer >= 0.12f)
+            {
+                DustTimer = 0.0f;
+                DustParticles.Add(new Particle
+                {
+                    X = BaseX - 25.0f,
+                    Y = GroundY - 2.0f,
+                    Vx = _rng.RandfRange(-60.0f, -20.0f),
+                    Vy = _rng.RandfRange(-20.0f, -5.0f),
+                    Radius = _rng.RandfRange(2.0f, 5.0f),
+                    Life = 0.4f,
+                    MaxLife = 0.4f,
+                    Color = new Color(0.82f, 0.76f, 0.63f, 0.8f)
+                });
+            }
+        }
+
+        for (int i = DustParticles.Count - 1; i >= 0; i--)
+        {
+            Particle dp = DustParticles[i];
+            dp.X += dp.Vx * dt;
+            dp.Y += dp.Vy * dt;
+            dp.Life -= dt;
+            if (dp.Life <= 0.0f)
+            {
+                DustParticles.RemoveAt(i);
+            }
+        }
+
+        WarbleTimer -= dt;
+        if (WarbleTimer <= 0.0f)
+        {
+            _assetMgr.PlaySound("piggie_warble.wav");
+            WarbleTimer = _rng.RandfRange(6.0f, 14.0f);
+        }
+
+        ScreechTimer -= dt;
+        if (ScreechTimer <= 0.0f)
+        {
+            _assetMgr.PlaySound("Monkey screech single_BLASTWAVEFX_10247.wav");
+            ScreechTimer = _rng.RandfRange(8.0f, 18.0f);
+        }
+    }
+
+    public Rect2 GetPigRect()
+    {
+        float feetY = GroundY - PigAltitude;
+        return new Rect2(BaseX - 25.0f, feetY - 38.0f, 50.0f, 38.0f);
+    }
+
+    public Rect2 GetMonkeyRect()
+    {
+        float feetY = GroundY - PigAltitude;
+        float monkeyBaseY = feetY - 42.0f - MonkeyAltitude;
+        return new Rect2(BaseX - 23.0f - 12.0f, monkeyBaseY - 26.0f, 24.0f, 26.0f);
+    }
+
+    public void Draw(CanvasItem canvas)
+    {
+        foreach (Particle dp in DustParticles)
+        {
+            float alpha = Mathf.Clamp(dp.Life / dp.MaxLife, 0.0f, 1.0f);
+            Color c = new Color(dp.Color.R, dp.Color.G, dp.Color.B, alpha * dp.Color.A);
+            canvas.DrawCircle(new Vector2(dp.X, dp.Y), dp.Radius, c);
+        }
+
+        float feetY = GroundY - PigAltitude;
+        float monkeyBaseY = feetY - 42.0f - MonkeyAltitude;
+        float monkeyBaseX = BaseX - 23.0f;
+
+        if (!IsCrashing)
+        {
+            Texture2D pigSh = _assetMgr.GetTexture("shadow_pig.png", "pig_frames.kss");
+            if (pigSh != null)
+            {
+                float scale = Mathf.Max(0.4f, 1.0f - (PigAltitude / 200.0f));
+                Vector2 sz = pigSh.GetSize() * scale;
+                Vector2 pos = new Vector2(BaseX - sz.X * 0.5f, GroundY - sz.Y * 0.5f);
+                canvas.DrawTextureRect(pigSh, new Rect2(pos, sz), false);
+            }
+
+            if (!MonkeyGrounded)
+            {
+                Texture2D mSh = _assetMgr.GetTexture("shadow_monkey.png", "intro_anim_sprite_sheet.kss");
+                if (mSh != null)
+                {
+                    float mScale = Mathf.Max(0.4f, 1.0f - (MonkeyAltitude / 200.0f));
+                    Vector2 msz = mSh.GetSize() * mScale;
+                    Vector2 mpos = new Vector2(monkeyBaseX - msz.X * 0.5f, (feetY - 42.0f) - msz.Y * 0.5f);
+                    canvas.DrawTextureRect(mSh, new Rect2(mpos, msz), false);
+                }
+            }
+
+            string pFrame;
+            if (!PigGrounded)
+            {
+                pFrame = !MonkeyGrounded ? "pig_jump.png" : "pig_jump_tail_pull.png";
+            }
+            else
+            {
+                pFrame = $"pig_run_{AnimFrame + 1}.png";
+            }
+
+            Texture2D pSpr = _assetMgr.GetTexture(pFrame, "pig_frames.kss");
+            if (pSpr != null)
+            {
+                Vector2 pPos = new Vector2(BaseX - pSpr.GetWidth() * 0.5f, feetY - pSpr.GetHeight());
+                canvas.DrawTexture(pSpr, pPos);
+            }
+
+            string mFrame;
+            if (!MonkeyGrounded)
+            {
+                int mNum = Mathf.Clamp((int)(5.0f - (MonkeyVy + 400.0f) / 200.0f), 1, 5);
+                mFrame = $"monkey_jump_{mNum}.png";
+            }
+            else if (!PigGrounded)
+            {
+                mFrame = "monkey_tail_pull.png";
+            }
+            else if (MonkeyBouncing)
+            {
+                mFrame = $"monkey_bounce_{BounceFrameIdx + 1}.png";
+            }
+            else
+            {
+                mFrame = $"monkey_ride_{AnimFrame + 1}.png";
+            }
+
+            Texture2D mSpr = _assetMgr.GetTexture(mFrame, "monkey_frames_iphone.kss");
+            if (mSpr != null)
+            {
+                Vector2 mPos = new Vector2(monkeyBaseX - mSpr.GetWidth() * 0.5f, monkeyBaseY - mSpr.GetHeight());
+                canvas.DrawTexture(mSpr, mPos);
+            }
+        }
+        else
+        {
+            Texture2D pSpr = _assetMgr.GetTexture("pig_crash.png", "pig_frames.kss");
+            if (pSpr != null)
+            {
+                Transform2D xform = new Transform2D(CrashRot, new Vector2(BaseX, GroundY - pSpr.GetHeight() * 0.5f));
+                canvas.DrawSetTransformMatrix(xform);
+                canvas.DrawTexture(pSpr, new Vector2(-pSpr.GetWidth() * 0.5f, -pSpr.GetHeight() * 0.5f));
+                canvas.DrawSetTransformMatrix(Transform2D.Identity);
+            }
+
+            Texture2D mSpr = _assetMgr.GetTexture("monkey_fall_1.png", "monkey_frames_iphone.kss");
+            if (mSpr != null)
+            {
+                Transform2D mxform = new Transform2D(MonkeyCrashRot, new Vector2(BaseX + MonkeyCrashX, GroundY - MonkeyCrashY - mSpr.GetHeight() * 0.5f));
+                canvas.DrawSetTransformMatrix(mxform);
+                canvas.DrawTexture(mSpr, new Vector2(-mSpr.GetWidth() * 0.5f, -mSpr.GetHeight() * 0.5f));
+                canvas.DrawSetTransformMatrix(Transform2D.Identity);
+            }
+        }
+
+        foreach (Particle fp in FlameParticles)
+        {
+            float alpha = Mathf.Clamp(fp.Life / fp.MaxLife, 0.0f, 1.0f);
+            Color c = new Color(fp.Color.R, fp.Color.G, fp.Color.B, alpha * fp.Color.A);
+            canvas.DrawCircle(new Vector2(fp.X, fp.Y), fp.Radius, c);
+        }
+    }
+}

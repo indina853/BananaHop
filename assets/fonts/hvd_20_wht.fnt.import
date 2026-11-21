@@ -1,0 +1,17 @@
+[remap]
+
+importer="font_data_bmfont"
+type="FontFile"
+uid="uid://c76dl2wwledpq"
+path="res://.godot/imported/hvd_20_wht.fnt-a3b821b04f4e4a7bce8848fda9149d70.fontdata"
+
+[deps]
+
+source_file="res://assets/fonts/hvd_20_wht.fnt"
+dest_files=["res://.godot/imported/hvd_20_wht.fnt-a3b821b04f4e4a7bce8848fda9149d70.fontdata"]
+
+[params]
+
+fallbacks=[]
+compress=true
+scaling_mode=2

@@ -1,0 +1,870 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+
+namespace BabyMonkey;
+
+public class LevelItem
+{
+    public string Name;
+    public string Prefab;
+    public float X;
+    public float Y;
+    public float WorldX;
+    public float WorldY;
+    public string Frame;
+    public string Sheet;
+    public bool IsObstacle;
+    public bool IsPickup;
+    public bool IsTerrain;
+    public float ScaleX = 1.0f;
+    public float ScaleY = 1.0f;
+    public float BoundsW = 40.0f;
+    public float BoundsH = 40.0f;
+    public float BoundsXOff;
+    public float BoundsYOff;
+    public string Sound;
+    public List<string[]> Fragments = new List<string[]>();
+    public bool Collected;
+    public bool Exploded;
+}
+
+public class DebrisFragment
+{
+    public string Frame;
+    public string Sheet;
+    public float X;
+    public float Y;
+    public float Vx;
+    public float Vy;
+    public float Angle;
+    public float Vrot;
+    public float Life;
+}
+
+public class LevelManager
+{
+    private readonly AssetManager _assetMgr;
+    private readonly RandomNumberGenerator _rng = new RandomNumberGenerator();
+    private readonly Dictionary<string, List<LevelItem>> _areasData = new Dictionary<string, List<LevelItem>>();
+
+    public float GroundY { get; set; } = 240.0f;
+
+    public List<float> DifficultyTimes { get; } = new List<float>();
+    public List<List<List<string>>> PotentialAreas { get; } = new List<List<List<string>>>();
+    public List<LevelItem> ActiveEntities { get; } = new List<LevelItem>();
+    public List<LevelItem> ActiveTerrains { get; } = new List<LevelItem>();
+    public List<DebrisFragment> ActiveFragments { get; } = new List<DebrisFragment>();
+
+    public float CurrentWorldX { get; private set; }
+    public float NextSpawnX { get; private set; }
+    public int DifficultyLevel { get; private set; }
+    public float ElapsedTime { get; private set; }
+
+    public LevelManager(AssetManager assetMgr)
+    {
+        _assetMgr = assetMgr;
+        _rng.Randomize();
+        LoadMetadata();
+    }
+
+    private static string GetPrefabFn(Dictionary<string, object> beh)
+    {
+        if (beh.TryGetValue("kPrefabBehavior", out object pbObj) && pbObj is Dictionary<string, object> pb)
+        {
+            if (pb.TryGetValue("data", out object dObj))
+            {
+                if (dObj is Dictionary<string, object> d)
+                {
+                    if (d.TryGetValue("prefabFileName", out object fn))
+                    {
+                        return fn?.ToString();
+                    }
+                    if (d.TryGetValue("data", out object innerObj) && innerObj is Dictionary<string, object> inner)
+                    {
+                        if (inner.TryGetValue("prefabFileName", out object ifn))
+                        {
+                            return ifn?.ToString();
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Dictionary<string, object> GetSpatialData(Dictionary<string, object> beh)
+    {
+        if (beh.TryGetValue("kSpatialBehavior", out object sbObj) && sbObj is Dictionary<string, object> sb)
+        {
+            if (sb.TryGetValue("data", out object dObj) && dObj is Dictionary<string, object> d)
+            {
+                if (d.TryGetValue("data", out object innerObj) && innerObj is Dictionary<string, object> inner)
+                {
+                    return inner;
+                }
+                return d;
+            }
+        }
+        return new Dictionary<string, object>();
+    }
+
+    private void LoadMetadata()
+    {
+        string pPath = ProjectSettings.GlobalizePath("res://assets/Areas.kfab");
+        object parsed = PlistParser.Parse(pPath);
+        if (parsed is not Dictionary<string, object> root)
+        {
+            return;
+        }
+
+        if (root.TryGetValue("behaviors", out object behObj) && behObj is Dictionary<string, object> beh)
+        {
+            if (beh.TryGetValue("kCCNodeBehavior", out object nbObj) && nbObj is Dictionary<string, object> nb)
+            {
+                if (nb.TryGetValue("data", out object dObj) && dObj is Dictionary<string, object> d)
+                {
+                    if (d.TryGetValue("data", out object innerObj) && innerObj is Dictionary<string, object> inner)
+                    {
+                        if (inner.TryGetValue("difficultyTimes", out object dtObj) && dtObj is List<object> dtList)
+                        {
+                            foreach (object item in dtList)
+                            {
+                                DifficultyTimes.Add(Convert.ToSingle(item));
+                            }
+                        }
+
+                        if (inner.TryGetValue("potentialPrefabItems", out object ppObj) && ppObj is List<object> ppList)
+                        {
+                            foreach (object groupObj in ppList)
+                            {
+                                List<List<string>> groupList = new List<List<string>>();
+                                if (groupObj is List<object> subList)
+                                {
+                                    foreach (object subObj in subList)
+                                    {
+                                        List<string> areaList = new List<string>();
+                                        if (subObj is List<object> strList)
+                                        {
+                                            foreach (object strObj in strList)
+                                            {
+                                                areaList.Add(strObj.ToString());
+                                            }
+                                        }
+                                        groupList.Add(areaList);
+                                    }
+                                }
+                                PotentialAreas.Add(groupList);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        foreach (List<List<string>> group in PotentialAreas)
+        {
+            foreach (List<string> sub in group)
+            {
+                foreach (string areaFn in sub)
+                {
+                    if (!_areasData.ContainsKey(areaFn))
+                    {
+                        _areasData[areaFn] = ParseAreaFile(areaFn);
+                    }
+                }
+            }
+        }
+
+        if (!_areasData.ContainsKey("areas/emptyLowArea.kfab"))
+        {
+            _areasData["areas/emptyLowArea.kfab"] = ParseAreaFile("areas/emptyLowArea.kfab");
+        }
+        if (!_areasData.ContainsKey("areas/lowArea.kfab"))
+        {
+            _areasData["areas/lowArea.kfab"] = ParseAreaFile("areas/lowArea.kfab");
+        }
+    }
+
+    public List<LevelItem> ParseAreaFile(string relPath)
+    {
+        string globalPath = ProjectSettings.GlobalizePath($"res://assets/{relPath}");
+        object parsed = PlistParser.Parse(globalPath);
+        if (parsed is not Dictionary<string, object> root)
+        {
+            return new List<LevelItem>();
+        }
+
+        List<LevelItem> items = new List<LevelItem>();
+        if (!root.TryGetValue("children", out object childrenObj) || childrenObj is not List<object> children)
+        {
+            return items;
+        }
+
+        foreach (object childObj in children)
+        {
+            if (childObj is not Dictionary<string, object> child)
+            {
+                continue;
+            }
+
+            Dictionary<string, object> beh = child.ContainsKey("behaviors") ? child["behaviors"] as Dictionary<string, object> : null;
+            if (beh == null)
+            {
+                continue;
+            }
+
+            string prefabFn = GetPrefabFn(beh);
+            Dictionary<string, object> spat = GetSpatialData(beh);
+            float? cx = spat.ContainsKey("x") ? Convert.ToSingle(spat["x"]) : null;
+            float? cy = spat.ContainsKey("y") ? Convert.ToSingle(spat["y"]) : null;
+            float scaleX = spat.ContainsKey("scaleX") ? Convert.ToSingle(spat["scaleX"]) : 1.0f;
+            float scaleY = spat.ContainsKey("scaleY") ? Convert.ToSingle(spat["scaleY"]) : 1.0f;
+
+            if (string.IsNullOrEmpty(prefabFn))
+            {
+                continue;
+            }
+
+            string pGlobal = ProjectSettings.GlobalizePath($"res://assets/{prefabFn}");
+            object pParsed = PlistParser.Parse(pGlobal);
+            if (pParsed is not Dictionary<string, object> pRoot)
+            {
+                continue;
+            }
+
+            if (pRoot.TryGetValue("children", out object pChildrenObj) && pChildrenObj is List<object> pChildren && pChildren.Count > 0)
+            {
+                foreach (object pcObj in pChildren)
+                {
+                    if (pcObj is not Dictionary<string, object> pc)
+                    {
+                        continue;
+                    }
+
+                    Dictionary<string, object> pcBeh = pc.ContainsKey("behaviors") ? pc["behaviors"] as Dictionary<string, object> : null;
+                    if (pcBeh == null)
+                    {
+                        continue;
+                    }
+
+                    Dictionary<string, object> pcSpat = GetSpatialData(pcBeh);
+                    float px = pcSpat.ContainsKey("x") ? Convert.ToSingle(pcSpat["x"]) : 0.0f;
+                    float py = pcSpat.ContainsKey("y") ? Convert.ToSingle(pcSpat["y"]) : 0.0f;
+
+                    Dictionary<string, object> pcImg = pcBeh.ContainsKey("kImageBehavior") && pcBeh["kImageBehavior"] is Dictionary<string, object> ib ? ib : null;
+                    if (pcImg != null && pcImg.TryGetValue("data", out object ibd) && ibd is Dictionary<string, object> ibdDict)
+                    {
+                        if (ibdDict.TryGetValue("data", out object inner) && inner is Dictionary<string, object> innerDict)
+                        {
+                            pcImg = innerDict;
+                        }
+                        else
+                        {
+                            pcImg = ibdDict;
+                        }
+                    }
+
+                    string frame = pcImg?.ContainsKey("frameName") == true ? pcImg["frameName"]?.ToString() : null;
+                    string sheet = pcImg?.ContainsKey("spriteSheetFileName") == true ? pcImg["spriteSheetFileName"]?.ToString() : null;
+
+                    if (!string.IsNullOrEmpty(frame))
+                    {
+                        float finalX = (cx ?? 0.0f) + px;
+                        float finalY = (cy ?? 0.0f) + py;
+                        float pScaleX = pcSpat.ContainsKey("scaleX") ? Convert.ToSingle(pcSpat["scaleX"]) : scaleX;
+                        float pScaleY = pcSpat.ContainsKey("scaleY") ? Convert.ToSingle(pcSpat["scaleY"]) : scaleY;
+
+                        items.Add(new LevelItem
+                        {
+                            Name = pc.ContainsKey("name") ? pc["name"]?.ToString() : "Terrain",
+                            Prefab = prefabFn,
+                            X = finalX,
+                            Y = finalY,
+                            Frame = frame,
+                            Sheet = sheet,
+                            IsObstacle = false,
+                            IsPickup = false,
+                            IsTerrain = true,
+                            ScaleX = pScaleX,
+                            ScaleY = pScaleY,
+                            BoundsW = 40.0f,
+                            BoundsH = 40.0f
+                        });
+                    }
+                }
+            }
+            else
+            {
+                Dictionary<string, object> pBeh = pRoot.ContainsKey("behaviors") ? pRoot["behaviors"] as Dictionary<string, object> : null;
+                if (pBeh == null)
+                {
+                    continue;
+                }
+
+                Dictionary<string, object> pImg = pBeh.ContainsKey("kImageBehavior") && pBeh["kImageBehavior"] is Dictionary<string, object> ib ? ib : null;
+                if (pImg != null && pImg.TryGetValue("data", out object ibd) && ibd is Dictionary<string, object> ibdDict)
+                {
+                    if (ibdDict.TryGetValue("data", out object inner) && inner is Dictionary<string, object> innerDict)
+                    {
+                        pImg = innerDict;
+                    }
+                    else
+                    {
+                        pImg = ibdDict;
+                    }
+                }
+
+                string frame = pImg?.ContainsKey("frameName") == true ? pImg["frameName"]?.ToString() : null;
+                string sheet = pImg?.ContainsKey("spriteSheetFileName") == true ? pImg["spriteSheetFileName"]?.ToString() : null;
+
+                Dictionary<string, object> pSpat = GetSpatialData(pBeh);
+                float px = pSpat.ContainsKey("x") ? Convert.ToSingle(pSpat["x"]) : 0.0f;
+                float py = pSpat.ContainsKey("y") ? Convert.ToSingle(pSpat["y"]) : 0.0f;
+
+                float finalX = cx ?? px;
+                float finalY = cy ?? py;
+
+                Dictionary<string, object> obsData = pBeh.ContainsKey("kbmObstacleBehavior") && pBeh["kbmObstacleBehavior"] is Dictionary<string, object> ob ? ob : null;
+                if (obsData != null && obsData.TryGetValue("data", out object obd) && obd is Dictionary<string, object> obdDict)
+                {
+                    if (obdDict.TryGetValue("data", out object inner) && inner is Dictionary<string, object> innerDict)
+                    {
+                        obsData = innerDict;
+                    }
+                    else
+                    {
+                        obsData = obdDict;
+                    }
+                }
+
+                Dictionary<string, object> itemData = pBeh.ContainsKey("kbmSceneItemBehavior") && pBeh["kbmSceneItemBehavior"] is Dictionary<string, object> sib ? sib : null;
+                if (itemData != null && itemData.TryGetValue("data", out object sibd) && sibd is Dictionary<string, object> sibdDict)
+                {
+                    if (sibdDict.TryGetValue("data", out object inner) && inner is Dictionary<string, object> innerDict)
+                    {
+                        itemData = innerDict;
+                    }
+                    else
+                    {
+                        itemData = sibdDict;
+                    }
+                }
+
+                bool isTerrain = pBeh.ContainsKey("bmTerrainBehavior");
+                string lowerPfn = prefabFn.ToLowerInvariant();
+                bool isObstacle = obsData != null || lowerPfn.Contains("obstacle") || lowerPfn.Contains("fence") || lowerPfn.Contains("bush") || lowerPfn.Contains("cactus") || lowerPfn.Contains("pumpkin") || lowerPfn.Contains("campfire") || lowerPfn.Contains("easteregg") || lowerPfn.Contains("hamster") || lowerPfn.Contains("hay") || lowerPfn.Contains("hazard") || lowerPfn.Contains("sandcastle") || lowerPfn.Contains("scarecrow") || lowerPfn.Contains("scat") || lowerPfn.Contains("spider") || lowerPfn.Contains("stonehead") || lowerPfn.Contains("trex") || lowerPfn.Contains("unicorn") || lowerPfn.Contains("waste") || lowerPfn.Contains("candy");
+                bool isPickup = !isObstacle && (pBeh.ContainsKey("itemPickupBonus") || lowerPfn.Contains("powerup") || lowerPfn.Contains("banana") || lowerPfn.Contains("coin") || lowerPfn.Contains("pepper"));
+
+                string sound = null;
+                if (obsData != null)
+                {
+                    sound = obsData.ContainsKey("destructableSoundEffect") ? obsData["destructableSoundEffect"]?.ToString() : null;
+                    if (string.IsNullOrEmpty(sound))
+                    {
+                        if (lowerPfn.Contains("fence"))
+                        {
+                            sound = "fence.wav";
+                        }
+                        else if (lowerPfn.Contains("bush"))
+                        {
+                            sound = "bush.wav";
+                        }
+                        else if (lowerPfn.Contains("pumpkin"))
+                        {
+                            sound = "pumpkin.wav";
+                        }
+                        else if (lowerPfn.Contains("cactus"))
+                        {
+                            sound = "splat8.wav";
+                        }
+                        else if (lowerPfn.Contains("hay"))
+                        {
+                            sound = "hay.wav";
+                        }
+                    }
+                }
+
+                List<string[]> fragments = new List<string[]>();
+                string explFn = obsData?.ContainsKey("explosionPrefabFileName") == true ? obsData["explosionPrefabFileName"]?.ToString() : null;
+                if (!string.IsNullOrEmpty(explFn))
+                {
+                    string explGlobal = ProjectSettings.GlobalizePath($"res://assets/{explFn}");
+                    object eParsed = PlistParser.Parse(explGlobal);
+                    if (eParsed is Dictionary<string, object> eRoot && eRoot.TryGetValue("children", out object ecObj) && ecObj is List<object> ecList)
+                    {
+                        foreach (object ecItem in ecList)
+                        {
+                            if (ecItem is Dictionary<string, object> ecDict && ecDict.ContainsKey("name") && ecDict["name"]?.ToString() == "kPhysics")
+                            {
+                                if (ecDict.TryGetValue("children", out object ebObj) && ebObj is List<object> ebList)
+                                {
+                                    foreach (object ebItem in ebList)
+                                    {
+                                        if (ebItem is Dictionary<string, object> ebDict && ebDict.TryGetValue("behaviors", out object ebbObj) && ebbObj is Dictionary<string, object> ebb)
+                                        {
+                                            if (ebb.TryGetValue("kImageBehavior", out object ebImgObj) && ebImgObj is Dictionary<string, object> ebImg)
+                                            {
+                                                if (ebImg.TryGetValue("data", out object ebd) && ebd is Dictionary<string, object> ebdDict)
+                                                {
+                                                    if (ebdDict.TryGetValue("data", out object inner) && inner is Dictionary<string, object> innerDict)
+                                                    {
+                                                        ebdDict = innerDict;
+                                                    }
+                                                    string fFrame = ebdDict.ContainsKey("frameName") ? ebdDict["frameName"]?.ToString() : null;
+                                                    string fSheet = ebdDict.ContainsKey("spriteSheetFileName") ? ebdDict["spriteSheetFileName"]?.ToString() : null;
+                                                    if (!string.IsNullOrEmpty(fFrame))
+                                                    {
+                                                        fragments.Add([fFrame, fSheet]);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                float bw = 0.0f;
+                float bh = 0.0f;
+                float bxOff = 0.0f;
+                float byOff = 0.0f;
+
+                if (obsData != null)
+                {
+                    if (obsData.ContainsKey("boundsWidth"))
+                    {
+                        bw = Convert.ToSingle(obsData["boundsWidth"]);
+                    }
+                    if (obsData.ContainsKey("boundsHeight"))
+                    {
+                        bh = Convert.ToSingle(obsData["boundsHeight"]);
+                    }
+                    if (obsData.ContainsKey("boundsXOffset"))
+                    {
+                        bxOff = Convert.ToSingle(obsData["boundsXOffset"]);
+                    }
+                    if (obsData.ContainsKey("boundsYOffset"))
+                    {
+                        byOff = Convert.ToSingle(obsData["boundsYOffset"]);
+                    }
+                }
+                else if (itemData != null)
+                {
+                    if (itemData.ContainsKey("boundsWidth"))
+                    {
+                        bw = Convert.ToSingle(itemData["boundsWidth"]);
+                    }
+                    if (itemData.ContainsKey("boundsHeight"))
+                    {
+                        bh = Convert.ToSingle(itemData["boundsHeight"]);
+                    }
+                    if (itemData.ContainsKey("boundsXOffset"))
+                    {
+                        bxOff = Convert.ToSingle(itemData["boundsXOffset"]);
+                    }
+                    if (itemData.ContainsKey("boundsYOffset"))
+                    {
+                        byOff = Convert.ToSingle(itemData["boundsYOffset"]);
+                    }
+                }
+
+                if (bw <= 0.0f || bh <= 0.0f)
+                {
+                    SpriteFrameData sfd = _assetMgr.GetFrame(frame, sheet);
+                    if (sfd != null)
+                    {
+                        bw = sfd.Size.X;
+                        bh = sfd.Size.Y;
+                    }
+                    else
+                    {
+                        bw = 48.0f;
+                        bh = 48.0f;
+                    }
+                }
+
+                items.Add(new LevelItem
+                {
+                    Name = child.ContainsKey("name") ? child["name"]?.ToString() : "Entity",
+                    Prefab = prefabFn,
+                    X = finalX,
+                    Y = finalY,
+                    Frame = frame,
+                    Sheet = sheet,
+                    IsObstacle = isObstacle,
+                    IsPickup = isPickup,
+                    IsTerrain = isTerrain,
+                    ScaleX = scaleX,
+                    ScaleY = scaleY,
+                    BoundsW = bw,
+                    BoundsH = bh,
+                    BoundsXOff = bxOff,
+                    BoundsYOff = byOff,
+                    Sound = sound,
+                    Fragments = fragments
+                });
+            }
+        }
+
+        return items;
+    }
+
+    public void Reset()
+    {
+        ActiveEntities.Clear();
+        ActiveFragments.Clear();
+        ActiveTerrains.Clear();
+        CurrentWorldX = 0.0f;
+        NextSpawnX = 0.0f;
+        DifficultyLevel = 0;
+        ElapsedTime = 0.0f;
+
+        SpawnSafeStartArea();
+        SpawnSafeStartArea();
+
+        for (int i = 0; i < 3; i++)
+        {
+            SpawnNextArea();
+        }
+    }
+
+    private void SpawnSafeStartArea()
+    {
+        string chosen = "areas/lowArea.kfab";
+        if (!_areasData.TryGetValue(chosen, out List<LevelItem> items))
+        {
+            items = ParseAreaFile(chosen);
+            _areasData[chosen] = items;
+        }
+
+        foreach (LevelItem item in items)
+        {
+            if (item.IsObstacle)
+            {
+                continue;
+            }
+
+            LevelItem inst = new LevelItem
+            {
+                Name = item.Name,
+                Prefab = item.Prefab,
+                X = item.X,
+                Y = item.Y,
+                WorldX = NextSpawnX + item.X,
+                WorldY = item.Y,
+                Frame = item.Frame,
+                Sheet = item.Sheet,
+                IsObstacle = false,
+                IsPickup = item.IsPickup,
+                IsTerrain = item.IsTerrain,
+                ScaleX = item.ScaleX,
+                ScaleY = item.ScaleY,
+                BoundsW = item.BoundsW,
+                BoundsH = item.BoundsH,
+                BoundsXOff = item.BoundsXOff,
+                BoundsYOff = item.BoundsYOff,
+                Sound = item.Sound,
+                Fragments = item.Fragments,
+                Collected = false,
+                Exploded = false
+            };
+
+            if (inst.IsTerrain)
+            {
+                ActiveTerrains.Add(inst);
+            }
+            else
+            {
+                ActiveEntities.Add(inst);
+            }
+        }
+
+        NextSpawnX += 480.0f;
+    }
+
+    private List<string> GetCandidateAreas()
+    {
+        if (PotentialAreas.Count == 0)
+        {
+            return ["areas/bushArea.kfab", "areas/lowArea.kfab", "areas/fenceArea.kfab", "areas/bananasArea.kfab"];
+        }
+
+        int dIdx = Mathf.Clamp(DifficultyLevel, 0, PotentialAreas.Count - 1);
+        List<List<string>> group = PotentialAreas[dIdx];
+        if (group.Count == 0)
+        {
+            return ["areas/bushArea.kfab"];
+        }
+
+        int subIdx = _rng.RandiRange(0, group.Count - 1);
+        return group[subIdx];
+    }
+
+    public void SpawnNextArea()
+    {
+        List<string> candidates = GetCandidateAreas();
+        string chosen = candidates.Count > 0 ? candidates[_rng.RandiRange(0, candidates.Count - 1)] : "areas/bushArea.kfab";
+
+        if (!_areasData.TryGetValue(chosen, out List<LevelItem> items))
+        {
+            items = ParseAreaFile(chosen);
+            _areasData[chosen] = items;
+        }
+
+        foreach (LevelItem item in items)
+        {
+            LevelItem inst = new LevelItem
+            {
+                Name = item.Name,
+                Prefab = item.Prefab,
+                X = item.X,
+                Y = item.Y,
+                WorldX = NextSpawnX + item.X,
+                WorldY = item.Y,
+                Frame = item.Frame,
+                Sheet = item.Sheet,
+                IsObstacle = item.IsObstacle,
+                IsPickup = item.IsPickup,
+                IsTerrain = item.IsTerrain,
+                ScaleX = item.ScaleX,
+                ScaleY = item.ScaleY,
+                BoundsW = item.BoundsW,
+                BoundsH = item.BoundsH,
+                BoundsXOff = item.BoundsXOff,
+                BoundsYOff = item.BoundsYOff,
+                Sound = item.Sound,
+                Fragments = item.Fragments,
+                Collected = false,
+                Exploded = false
+            };
+
+            if (inst.IsTerrain)
+            {
+                ActiveTerrains.Add(inst);
+            }
+            else
+            {
+                ActiveEntities.Add(inst);
+            }
+        }
+
+        NextSpawnX += 480.0f;
+    }
+
+    public void Update(float dt, float speed)
+    {
+        ElapsedTime += dt;
+        float moveDist = speed * dt;
+        CurrentWorldX += moveDist;
+
+        float timeAcc = 0.0f;
+        for (int i = 0; i < DifficultyTimes.Count; i++)
+        {
+            timeAcc += DifficultyTimes[i];
+            if (ElapsedTime < timeAcc)
+            {
+                DifficultyLevel = i;
+                break;
+            }
+        }
+
+        while (NextSpawnX - CurrentWorldX < 1200.0f)
+        {
+            SpawnNextArea();
+        }
+
+        for (int i = ActiveEntities.Count - 1; i >= 0; i--)
+        {
+            LevelItem e = ActiveEntities[i];
+            if (e.WorldX - CurrentWorldX < -300.0f || e.Collected || e.Exploded)
+            {
+                ActiveEntities.RemoveAt(i);
+            }
+        }
+
+        for (int i = ActiveTerrains.Count - 1; i >= 0; i--)
+        {
+            LevelItem t = ActiveTerrains[i];
+            if (t.WorldX - CurrentWorldX < -600.0f)
+            {
+                ActiveTerrains.RemoveAt(i);
+            }
+        }
+
+        for (int i = ActiveFragments.Count - 1; i >= 0; i--)
+        {
+            DebrisFragment f = ActiveFragments[i];
+            f.X += f.Vx * dt;
+            f.Y += f.Vy * dt;
+            f.Vy += 800.0f * dt;
+            f.Angle += f.Vrot * dt;
+            f.Life -= dt;
+            if (f.Life <= 0.0f)
+            {
+                ActiveFragments.RemoveAt(i);
+            }
+        }
+    }
+
+    public void ExplodeObstacle(LevelItem obs)
+    {
+        obs.Exploded = true;
+        if (!string.IsNullOrEmpty(obs.Sound))
+        {
+            _assetMgr.PlaySound(obs.Sound);
+        }
+
+        float ox = obs.WorldX - CurrentWorldX;
+        float oy = GroundY - obs.BoundsH * 0.5f;
+
+        if (obs.Fragments.Count > 0)
+        {
+            foreach (string[] frag in obs.Fragments)
+            {
+                ActiveFragments.Add(new DebrisFragment
+                {
+                    Frame = frag[0],
+                    Sheet = frag[1],
+                    X = ox,
+                    Y = oy,
+                    Vx = _rng.RandfRange(-140.0f, 180.0f),
+                    Vy = _rng.RandfRange(-350.0f, -150.0f),
+                    Angle = _rng.RandfRange(0.0f, Mathf.Pi * 2.0f),
+                    Vrot = _rng.RandfRange(-Mathf.Pi * 2.5f, Mathf.Pi * 2.5f),
+                    Life = 1.5f
+                });
+            }
+        }
+        else if (!string.IsNullOrEmpty(obs.Frame))
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                ActiveFragments.Add(new DebrisFragment
+                {
+                    Frame = obs.Frame,
+                    Sheet = obs.Sheet,
+                    X = ox,
+                    Y = oy,
+                    Vx = _rng.RandfRange(-140.0f, 180.0f),
+                    Vy = _rng.RandfRange(-300.0f, -120.0f),
+                    Angle = _rng.RandfRange(0.0f, Mathf.Pi * 2.0f),
+                    Vrot = _rng.RandfRange(-Mathf.Pi * 2.5f, Mathf.Pi * 2.5f),
+                    Life = 1.0f
+                });
+            }
+        }
+    }
+
+    public Rect2 GetObstacleCollider(LevelItem obs)
+    {
+        float ox = obs.WorldX - CurrentWorldX;
+        float colW = obs.BoundsW * 0.80f;
+        float colH = obs.BoundsH * 0.80f;
+        return new Rect2(ox - colW * 0.5f + obs.BoundsXOff, GroundY - colH + obs.BoundsYOff, colW, colH);
+    }
+
+    public Rect2 GetPickupCollider(LevelItem item)
+    {
+        float ix = item.WorldX - CurrentWorldX;
+        float alt = Mathf.Clamp(item.WorldY - 140.0f, 25.0f, 120.0f);
+        float itemY = GroundY - alt;
+        float colW = item.BoundsW > 32.0f ? item.BoundsW * 0.85f : item.BoundsW;
+        float colH = item.BoundsH > 32.0f ? item.BoundsH * 0.85f : item.BoundsH;
+        return new Rect2(ix - colW * 0.5f, itemY - colH * 0.5f, colW, colH);
+    }
+
+    public void Draw(CanvasItem canvas)
+    {
+        foreach (LevelItem ter in ActiveTerrains)
+        {
+            float tx = ter.WorldX - CurrentWorldX;
+            if (string.IsNullOrEmpty(ter.Frame))
+            {
+                continue;
+            }
+
+            Texture2D spr = _assetMgr.GetTexture(ter.Frame, ter.Sheet);
+            if (spr == null)
+            {
+                continue;
+            }
+
+            Vector2 sz = spr.GetSize();
+            float ty = GroundY - 3.0f;
+            if (ter.ScaleX < 0)
+            {
+                Transform2D xform = new Transform2D(0.0f, new Vector2(ter.ScaleX, 1.0f), 0.0f, new Vector2(tx, ty));
+                canvas.DrawSetTransformMatrix(xform);
+                canvas.DrawTexture(spr, new Vector2(-sz.X * 0.5f, 0.0f));
+                canvas.DrawSetTransformMatrix(Transform2D.Identity);
+            }
+            else
+            {
+                canvas.DrawTexture(spr, new Vector2(tx - sz.X * 0.5f, ty));
+            }
+        }
+
+        foreach (LevelItem ent in ActiveEntities)
+        {
+            if (ent.Collected || ent.Exploded || string.IsNullOrEmpty(ent.Frame))
+            {
+                continue;
+            }
+
+            float ex = ent.WorldX - CurrentWorldX;
+            Texture2D spr = _assetMgr.GetTexture(ent.Frame, ent.Sheet);
+            if (spr == null)
+            {
+                continue;
+            }
+
+            Vector2 sz = spr.GetSize();
+            Vector2 pos;
+            if (ent.IsObstacle)
+            {
+                pos = new Vector2(ex - sz.X * 0.5f, GroundY - sz.Y);
+            }
+            else
+            {
+                float alt = Mathf.Clamp(ent.WorldY - 140.0f, 25.0f, 120.0f);
+                float itemY = GroundY - alt;
+                pos = new Vector2(ex - sz.X * 0.5f, itemY - sz.Y * 0.5f);
+            }
+
+            if (ent.ScaleX < 0)
+            {
+                Transform2D xform = new Transform2D(0.0f, new Vector2(ent.ScaleX, 1.0f), 0.0f, new Vector2(ex, pos.Y + sz.Y * 0.5f));
+                canvas.DrawSetTransformMatrix(xform);
+                canvas.DrawTexture(spr, new Vector2(-sz.X * 0.5f, -sz.Y * 0.5f));
+                canvas.DrawSetTransformMatrix(Transform2D.Identity);
+            }
+            else
+            {
+                canvas.DrawTexture(spr, pos);
+            }
+        }
+
+        foreach (DebrisFragment frag in ActiveFragments)
+        {
+            if (string.IsNullOrEmpty(frag.Frame))
+            {
+                continue;
+            }
+
+            Texture2D spr = _assetMgr.GetTexture(frag.Frame, frag.Sheet);
+            if (spr == null)
+            {
+                continue;
+            }
+
+            Vector2 sz = spr.GetSize();
+            Transform2D xform = new Transform2D(frag.Angle, new Vector2(frag.X, frag.Y));
+            canvas.DrawSetTransformMatrix(xform);
+            canvas.DrawTexture(spr, new Vector2(-sz.X * 0.5f, -sz.Y * 0.5f));
+            canvas.DrawSetTransformMatrix(Transform2D.Identity);
+        }
+    }
+}

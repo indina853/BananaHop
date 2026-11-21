@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple Computer//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+    <dict>
+        <key>frames</key>
+        <dict>
+            <key>dd_store_image.png</key>
+            <dict>
+                <key>frame</key>
+                <string>{{2,2},{142,121}}</string>
+                <key>offset</key>
+                <string>{4,-10}</string>
+                <key>rotated</key>
+                <false/>
+                <key>sourceColorRect</key>
+                <string>{{21,20},{142,121}}</string>
+                <key>sourceSize</key>
+                <string>{176,141}</string>
+            </dict>
+        </dict>
+        <key>metadata</key>
+        <dict>
+            <key>format</key>
+            <integer>2</integer>
+            <key>realTextureFileName</key>
+            <string>store_ui_2.png</string>
+            <key>size</key>
+            <string>{146,125}</string>
+            <key>smartupdate</key>
+            <string>$TexturePacker:SmartUpdate:21d40970eca09f258c72cb4f54b567c7$</string>
+            <key>textureFileName</key>
+            <string>store_ui_2.png</string>
+        </dict>
+    </dict>
+</plist>

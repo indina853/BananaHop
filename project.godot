@@ -1,0 +1,25 @@
+config_version=5
+
+[application]
+
+config/name="Baby Monkey Riding Backwards"
+run/main_scene="res://Main.tscn"
+config/features=PackedStringArray("4.7", "C#", "GL Compatibility")
+config/icon="res://app_icon.png"
+
+[display]
+
+window/size/viewport_width=480
+window/size/viewport_height=320
+window/size/mode="exclusive_fullscreen"
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[dotnet]
+
+project/assembly_name="BabyMonkey"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

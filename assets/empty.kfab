@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>archetypeName</key>
+	<string>kGameObjectArchetype</string>
+	<key>behaviors</key>
+	<dict>
+		<key>kCCNodeBehavior</key>
+		<dict>
+			<key>class</key>
+			<string>KataUserBehaviorBase</string>
+			<key>data</key>
+			<dict>
+				<key>classAlias</key>
+				<string>KataCCNodeBehavior</string>
+				<key>data</key>
+				<dict/>
+			</dict>
+		</dict>
+		<key>kSpatialBehavior</key>
+		<dict>
+			<key>class</key>
+			<string>KataUserBehaviorBase</string>
+			<key>data</key>
+			<dict>
+				<key>classAlias</key>
+				<string>kSpatialBehaviorAlias</string>
+				<key>data</key>
+				<dict/>
+			</dict>
+		</dict>
+	</dict>
+	<key>name</key>
+	<string>empty</string>
+</dict>
+</plist>
