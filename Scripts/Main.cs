@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using Godot;
@@ -17,6 +18,18 @@ public enum GameState
 public partial class Main : Node2D
 {
     private const float BaseGroundY = 240.0f;
+
+    private readonly DeterministicClock _clock = new DeterministicClock();
+    private readonly Telemetry _telemetry = new Telemetry();
+    private readonly MemoryAuditor _auditor = new MemoryAuditor();
+    private readonly QualityProfile _quality = new QualityProfile();
+    private readonly StateRollbackManager _rollback = new StateRollbackManager();
+    private readonly DebugOverlay _debugOverlay = new DebugOverlay();
+    private readonly SpatialGrid _spatialGrid = new SpatialGrid();
+    private readonly List<LevelItem> _queryResults = new List<LevelItem>(32);
+
+    private IPlatformServices _platform;
+    private SeasonType _season;
 
     private AssetManager _assetMgr;
     private LevelManager _levelMgr;
@@ -55,13 +68,23 @@ public partial class Main : Node2D
 
     public override void _Ready()
     {
+        _platform = new LocalPlatform();
+        _platform.Authenticate(null);
+
+        _season = SeasonalResolver.GetCurrentSeason();
+
         _assetMgr = new AssetManager(this);
         _levelMgr = new LevelManager(_assetMgr);
-        _hero = new Hero(_assetMgr);
+        _hero = new Hero(_assetMgr)
+        {
+            Season = _season
+        };
 
         LoadSaveData();
         _state = GameState.Loading;
         _loadingTimer = 0.0f;
+
+        GameLog.Info("Main", $"Initialized with Season: {_season}, Quality: {_quality.CurrentTier}");
     }
 
     private void LoadSaveData()
@@ -82,8 +105,9 @@ public partial class Main : Node2D
                     _coins = tc.GetInt32();
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                GameLog.Warn("Main", $"LoadSaveData parse warning: {ex.Message}");
             }
         }
     }
@@ -101,8 +125,9 @@ public partial class Main : Node2D
             string json = JsonSerializer.Serialize(data);
             File.WriteAllText(globalSave, json);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            GameLog.Error("Main", $"SaveGameData error: {ex.Message}");
         }
     }
 
@@ -120,6 +145,8 @@ public partial class Main : Node2D
         _longestStreak = 0;
         _comboTimer = 0.0f;
         _currentSpeed = _baseSpeed;
+        _clock.Reset();
+        _rollback.Clear();
         _hero.Reset();
         _levelMgr.Reset();
         _assetMgr.PlayMusic("BabyMonkeyLoopable.mp3", true);
@@ -133,6 +160,7 @@ public partial class Main : Node2D
             _highScore = _score;
         }
         SaveGameData();
+        _platform.SubmitScore("leaderboard_high_score", _highScore, null);
         _assetMgr.StopMusic();
         _assetMgr.PlaySound("Baby Monkey Outro (v2).wav");
     }
@@ -145,7 +173,19 @@ public partial class Main : Node2D
 
         if (@event is InputEventKey keyEvent && keyEvent.Pressed && !keyEvent.Echo)
         {
-            if (keyEvent.Keycode == Key.F11)
+            if (keyEvent.Keycode == Key.F1)
+            {
+                _debugOverlay.Toggle();
+            }
+            else if (keyEvent.Keycode == Key.F2)
+            {
+                _season = (SeasonType)(((int)_season + 1) % 4);
+                SeasonalResolver.OverrideSeason = _season;
+                SeasonalResolver.UseOverride = true;
+                _hero.Season = _season;
+                GameLog.Info("Main", $"Switched season to {_season}");
+            }
+            else if (keyEvent.Keycode == Key.F11)
             {
                 DisplayServer.WindowMode mode = DisplayServer.WindowGetMode();
                 if (mode == DisplayServer.WindowMode.Fullscreen)
@@ -328,11 +368,11 @@ public partial class Main : Node2D
     public override void _Process(double delta)
     {
         float dt = Mathf.Min(0.05f, (float)delta);
-        Vector2 viewSize = GetViewportRect().Size;
-        float viewW = viewSize.X;
-        float viewH = viewSize.Y;
-        float groundY = BaseGroundY;
+        _telemetry.RecordFrame(dt);
+        _auditor.Update(dt);
+        _quality.AutoEvaluate(_telemetry.CurrentFps);
 
+        float groundY = BaseGroundY;
         _hero.GroundY = groundY;
         _levelMgr.GroundY = groundY;
 
@@ -370,6 +410,22 @@ public partial class Main : Node2D
                 _score += (int)(_currentSpeed * dt * 0.5f);
                 _levelMgr.Update(dt, _currentSpeed);
 
+                _rollback.Push(new GameStateSnapshot(
+                    _clock.Ticks,
+                    _score,
+                    _coins,
+                    _streak,
+                    _currentSpeed,
+                    _hero.PigAltitude,
+                    _hero.PigVy,
+                    _hero.PigGrounded,
+                    _hero.MonkeyAltitude,
+                    _hero.MonkeyVy,
+                    _hero.MonkeyGrounded,
+                    _hero.IsInvincible,
+                    _hero.InvincibleTimer
+                ));
+
                 if (_streak > 0)
                 {
                     _comboTimer -= dt;
@@ -382,9 +438,28 @@ public partial class Main : Node2D
                 Rect2 pigBox = _hero.GetPigRect();
                 Rect2 monkeyBox = _hero.GetMonkeyRect();
 
+                _spatialGrid.Clear();
                 for (int i = 0; i < _levelMgr.ActiveEntities.Count; i++)
                 {
                     LevelItem ent = _levelMgr.ActiveEntities[i];
+                    if (ent.Collected || ent.Exploded)
+                    {
+                        continue;
+                    }
+
+                    Rect2 bounds = ent.IsObstacle
+                        ? _levelMgr.GetObstacleCollider(ent)
+                        : _levelMgr.GetPickupCollider(ent);
+                    _spatialGrid.Insert(ent, bounds);
+                }
+
+                _queryResults.Clear();
+                Rect2 playerArea = pigBox.Merge(monkeyBox);
+                _spatialGrid.Query(playerArea, _queryResults);
+
+                for (int i = 0; i < _queryResults.Count; i++)
+                {
+                    LevelItem ent = _queryResults[i];
                     if (ent.Collected || ent.Exploded)
                     {
                         continue;
@@ -461,6 +536,9 @@ public partial class Main : Node2D
                     TriggerGameOver();
                 }
             }
+
+            _telemetry.ActiveEntities = _levelMgr.ActiveEntities.Count;
+            _telemetry.ActiveParticles = _hero.DustParticles.Count + _hero.FlameParticles.Count;
         }
 
         QueueRedraw();
@@ -488,39 +566,42 @@ public partial class Main : Node2D
             }
         }
 
-        Texture2D mountains = _assetMgr.GetTexture("mountains.png", "map_images.kss");
-        if (mountains != null)
+        if (_quality.EnableFullParallax)
         {
-            float mx = -_bgXMountains;
-            float my = groundY - 180.0f;
-            while (mx < viewW)
+            Texture2D mountains = _assetMgr.GetTexture("mountains.png", "map_images.kss");
+            if (mountains != null)
             {
-                DrawTexture(mountains, new Vector2(mx, my));
-                mx += mountains.GetWidth();
+                float mx = -_bgXMountains;
+                float my = groundY - 180.0f;
+                while (mx < viewW)
+                {
+                    DrawTexture(mountains, new Vector2(mx, my));
+                    mx += mountains.GetWidth();
+                }
             }
-        }
 
-        Texture2D hills = _assetMgr.GetTexture("hills.png", "map_images.kss");
-        if (hills != null)
-        {
-            float hx = -_bgXHills;
-            float hy = groundY - 140.0f;
-            while (hx < viewW)
+            Texture2D hills = _assetMgr.GetTexture("hills.png", "map_images.kss");
+            if (hills != null)
             {
-                DrawTexture(hills, new Vector2(hx, hy));
-                hx += hills.GetWidth();
+                float hx = -_bgXHills;
+                float hy = groundY - 140.0f;
+                while (hx < viewW)
+                {
+                    DrawTexture(hills, new Vector2(hx, hy));
+                    hx += hills.GetWidth();
+                }
             }
-        }
 
-        Texture2D trees = _assetMgr.GetTexture("trees.png", "map_images.kss");
-        if (trees != null)
-        {
-            float tx = -_bgXTrees;
-            float ty = groundY - 140.0f;
-            while (tx < viewW)
+            Texture2D trees = _assetMgr.GetTexture("trees.png", "map_images.kss");
+            if (trees != null)
             {
-                DrawTexture(trees, new Vector2(tx, ty));
-                tx += trees.GetWidth();
+                float tx = -_bgXTrees;
+                float ty = groundY - 140.0f;
+                while (tx < viewW)
+                {
+                    DrawTexture(trees, new Vector2(tx, ty));
+                    tx += trees.GetWidth();
+                }
             }
         }
 
@@ -649,7 +730,8 @@ public partial class Main : Node2D
             DrawTexture(pigSpr, pos);
         }
 
-        Texture2D monkeySpr = _assetMgr.GetTexture($"monkey_ride_{(_menuAnimFrame % 7) + 1}.png", "monkey_frames_iphone.kss");
+        string preferredHeroSheet = SeasonalResolver.GetSeasonalHeroSheet(_season);
+        Texture2D monkeySpr = _assetMgr.GetTexture($"monkey_ride_{(_menuAnimFrame % 7) + 1}.png", preferredHeroSheet) ?? _assetMgr.GetTexture($"monkey_ride_{(_menuAnimFrame % 7) + 1}.png", "monkey_frames_iphone.kss");
         if (monkeySpr != null)
         {
             Vector2 pos = new Vector2(monkeyMenuX - monkeySpr.GetWidth() * 0.5f, (groundY - 42.0f) - monkeySpr.GetHeight());
@@ -807,5 +889,7 @@ public partial class Main : Node2D
                 DrawGameOver(viewW, viewH);
             }
         }
+
+        _debugOverlay.Draw(this, _telemetry, _auditor, _quality, _season, _platform, _assetMgr.GetFont("tekton_17"));
     }
 }
