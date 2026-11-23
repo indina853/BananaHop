@@ -11,7 +11,16 @@ SC_Info/
 tools/
 __pycache__/
 *.pyc
+*.py
 bin/
 obj/
 .vs/
+.vscode/
+.idea/
 *.uid
+save_data.json
+*.log
+*.tmp
+*.user
+Thumbs.db
+Desktop.ini

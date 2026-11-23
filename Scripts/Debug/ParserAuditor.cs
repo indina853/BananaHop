@@ -38,15 +38,15 @@ public static class ParserAuditor
 
         ParserAuditResult res = new ParserAuditResult();
         StringBuilder sb = new StringBuilder();
-        sb.AppendLine("AUDITORIA DE PARSERS E COBERTURA DE ASSETS");
-        sb.AppendLine($"Data da Execucao: {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC");
-        sb.AppendLine($"Diretorio de Assets: {globalAssets}");
+        sb.AppendLine("PARSER AUDIT AND ASSET COVERAGE REPORT");
+        sb.AppendLine($"Execution Date: {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC");
+        sb.AppendLine($"Assets Directory: {globalAssets}");
         sb.AppendLine(new string('-', 60));
 
         if (!Directory.Exists(globalAssets))
         {
-            res.Failures.Add($"Diretorio de assets nao encontrado: {globalAssets}");
-            sb.AppendLine($"ERRO CRITICO: Diretorio {globalAssets} nao existe.");
+            res.Failures.Add($"Assets directory not found: {globalAssets}");
+            sb.AppendLine($"CRITICAL ERROR: Directory {globalAssets} does not exist.");
             WriteReport(globalReport, sb.ToString());
             return res;
         }
@@ -61,17 +61,17 @@ public static class ParserAuditor
         AuditAudio(globalAssets, res, sb);
 
         sb.AppendLine(new string('-', 60));
-        sb.AppendLine("RESUMO CONSOLIDADO");
-        sb.AppendLine($"Plist:      {res.PlistSuccess} / {res.PlistCount} OK");
-        sb.AppendLine($"SpriteSheet:{res.KssSuccess} / {res.KssCount} OK");
-        sb.AppendLine($"Kfab/Prefab:{res.KfabSuccess} / {res.KfabCount} OK");
-        sb.AppendLine($"Kscene:     {res.KsceneSuccess} / {res.KsceneCount} OK");
-        sb.AppendLine($"Kata:       {res.KataSuccess} / {res.KataCount} OK");
-        sb.AppendLine($"Particulas: {res.ParticleSuccess} / {res.ParticleCount} OK");
-        sb.AppendLine($"Fontes:     {res.FontSuccess} / {res.FontCount} OK");
-        sb.AppendLine($"Audio:      {res.AudioSuccess} / {res.AudioCount} OK");
-        sb.AppendLine($"Falhas Totais: {res.Failures.Count}");
-        sb.AppendLine($"Status Geral: {(res.HasFailures ? "REPROVADO" : "APROVADO 100%")}");
+        sb.AppendLine("CONSOLIDATED SUMMARY");
+        sb.AppendLine($"Plist:       {res.PlistSuccess} / {res.PlistCount} OK");
+        sb.AppendLine($"SpriteSheet: {res.KssSuccess} / {res.KssCount} OK");
+        sb.AppendLine($"Kfab/Prefab: {res.KfabSuccess} / {res.KfabCount} OK");
+        sb.AppendLine($"Kscene:      {res.KsceneSuccess} / {res.KsceneCount} OK");
+        sb.AppendLine($"Kata:        {res.KataSuccess} / {res.KataCount} OK");
+        sb.AppendLine($"Particles:   {res.ParticleSuccess} / {res.ParticleCount} OK");
+        sb.AppendLine($"Fonts:       {res.FontSuccess} / {res.FontCount} OK");
+        sb.AppendLine($"Audio:       {res.AudioSuccess} / {res.AudioCount} OK");
+        sb.AppendLine($"Total Failures: {res.Failures.Count}");
+        sb.AppendLine($"Overall Status: {(res.HasFailures ? "FAILED" : "PASSED 100%")}");
 
         WriteReport(globalReport, sb.ToString());
         return res;
@@ -93,14 +93,14 @@ public static class ParserAuditor
                 }
                 else
                 {
-                    res.Failures.Add($"Plist falhou retorno nulo: {file}");
-                    sb.AppendLine($"[FALHA] Plist nulo: {file}");
+                    res.Failures.Add($"Null plist result: {file}");
+                    sb.AppendLine($"[FAILURE] Null plist: {file}");
                 }
             }
             catch (Exception ex)
             {
-                res.Failures.Add($"Plist excecao: {file} -> {ex.Message}");
-                sb.AppendLine($"[ERRO] Plist excecao: {file} -> {ex.Message}");
+                res.Failures.Add($"Plist exception: {file} -> {ex.Message}");
+                sb.AppendLine($"[ERROR] Plist exception: {file} -> {ex.Message}");
             }
         }
     }
@@ -122,14 +122,14 @@ public static class ParserAuditor
                 }
                 else
                 {
-                    res.Failures.Add($"Kss frames zero: {file}");
-                    sb.AppendLine($"[FALHA] Kss sem frames: {file}");
+                    res.Failures.Add($"Kss frame count zero: {file}");
+                    sb.AppendLine($"[FAILURE] Kss without frames: {file}");
                 }
             }
             catch (Exception ex)
             {
-                res.Failures.Add($"Kss excecao: {file} -> {ex.Message}");
-                sb.AppendLine($"[ERRO] Kss excecao: {file} -> {ex.Message}");
+                res.Failures.Add($"Kss exception: {file} -> {ex.Message}");
+                sb.AppendLine($"[ERROR] Kss exception: {file} -> {ex.Message}");
             }
         }
     }
@@ -152,14 +152,14 @@ public static class ParserAuditor
                 }
                 else
                 {
-                    res.Failures.Add($"Kfab nulo: {file}");
-                    sb.AppendLine($"[FALHA] Kfab nulo: {file}");
+                    res.Failures.Add($"Kfab null result: {file}");
+                    sb.AppendLine($"[FAILURE] Kfab null: {file}");
                 }
             }
             catch (Exception ex)
             {
-                res.Failures.Add($"Kfab excecao: {file} -> {ex.Message}");
-                sb.AppendLine($"[ERRO] Kfab excecao: {file} -> {ex.Message}");
+                res.Failures.Add($"Kfab exception: {file} -> {ex.Message}");
+                sb.AppendLine($"[ERROR] Kfab exception: {file} -> {ex.Message}");
             }
         }
     }
@@ -180,14 +180,14 @@ public static class ParserAuditor
                 }
                 else
                 {
-                    res.Failures.Add($"Kscene nulo: {file}");
-                    sb.AppendLine($"[FALHA] Kscene nulo: {file}");
+                    res.Failures.Add($"Kscene null result: {file}");
+                    sb.AppendLine($"[FAILURE] Kscene null: {file}");
                 }
             }
             catch (Exception ex)
             {
-                res.Failures.Add($"Kscene excecao: {file} -> {ex.Message}");
-                sb.AppendLine($"[ERRO] Kscene excecao: {file} -> {ex.Message}");
+                res.Failures.Add($"Kscene exception: {file} -> {ex.Message}");
+                sb.AppendLine($"[ERROR] Kscene exception: {file} -> {ex.Message}");
             }
         }
     }
@@ -208,14 +208,14 @@ public static class ParserAuditor
                 }
                 else
                 {
-                    res.Failures.Add($"Kata nulo: {file}");
-                    sb.AppendLine($"[FALHA] Kata nulo: {file}");
+                    res.Failures.Add($"Kata null result: {file}");
+                    sb.AppendLine($"[FAILURE] Kata null: {file}");
                 }
             }
             catch (Exception ex)
             {
-                res.Failures.Add($"Kata excecao: {file} -> {ex.Message}");
-                sb.AppendLine($"[ERRO] Kata excecao: {file} -> {ex.Message}");
+                res.Failures.Add($"Kata exception: {file} -> {ex.Message}");
+                sb.AppendLine($"[ERROR] Kata exception: {file} -> {ex.Message}");
             }
         }
     }
@@ -247,14 +247,14 @@ public static class ParserAuditor
                 }
                 else
                 {
-                    res.Failures.Add($"Particula nula: {file}");
-                    sb.AppendLine($"[FALHA] Particula nula: {file}");
+                    res.Failures.Add($"Particle null result: {file}");
+                    sb.AppendLine($"[FAILURE] Particle null: {file}");
                 }
             }
             catch (Exception ex)
             {
-                res.Failures.Add($"Particula excecao: {file} -> {ex.Message}");
-                sb.AppendLine($"[ERRO] Particula excecao: {file} -> {ex.Message}");
+                res.Failures.Add($"Particle exception: {file} -> {ex.Message}");
+                sb.AppendLine($"[ERROR] Particle exception: {file} -> {ex.Message}");
             }
         }
     }
@@ -271,8 +271,8 @@ public static class ParserAuditor
             }
             else
             {
-                res.Failures.Add($"Fonte vazia ou inexistente: {file}");
-                sb.AppendLine($"[FALHA] Fonte invalida: {file}");
+                res.Failures.Add($"Font empty or missing: {file}");
+                sb.AppendLine($"[FAILURE] Invalid font: {file}");
             }
         }
     }
@@ -294,8 +294,8 @@ public static class ParserAuditor
             }
             else
             {
-                res.Failures.Add($"Audio invalido: {file}");
-                sb.AppendLine($"[FALHA] Audio invalido: {file}");
+                res.Failures.Add($"Invalid audio: {file}");
+                sb.AppendLine($"[FAILURE] Invalid audio: {file}");
             }
         }
     }
