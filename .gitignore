@@ -1,8 +1,16 @@
 .godot/
 godot_bin/
 extracted/
+dump/
+dumps/
+raw_dump/
+Payload/
 *.ipa
+*.mobileprovision
+SC_Info/
+tools/
 __pycache__/
+*.pyc
 bin/
 obj/
 .vs/
