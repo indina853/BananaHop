@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using Godot;
@@ -6,13 +7,22 @@ namespace BabyMonkey;
 
 public class AssetManager
 {
-    private readonly Dictionary<string, SpriteSheet> _sheets = new Dictionary<string, SpriteSheet>();
-    private readonly Dictionary<string, Font> _fonts = new Dictionary<string, Font>();
-    private readonly Dictionary<string, AudioStream> _sounds = new Dictionary<string, AudioStream>();
+    private readonly Dictionary<string, SpriteSheet> _sheets = new Dictionary<string, SpriteSheet>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Font> _fonts = new Dictionary<string, Font>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, AudioStream> _sounds = new Dictionary<string, AudioStream>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, KFabNode> _fabs = new Dictionary<string, KFabNode>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, KSceneData> _scenes = new Dictionary<string, KSceneData>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, KParticleConfig> _particles = new Dictionary<string, KParticleConfig>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, KAnimationData> _animations = new Dictionary<string, KAnimationData>(StringComparer.OrdinalIgnoreCase);
+
     private readonly AudioStreamPlayer _musicPlayer;
     private readonly List<AudioStreamPlayer> _soundPlayers = new List<AudioStreamPlayer>();
     private readonly Node _rootNode;
     private bool _musicLooping = true;
+
+    public IReadOnlyDictionary<string, SpriteSheet> SpriteSheets => _sheets;
+    public IReadOnlyDictionary<string, Font> Fonts => _fonts;
+    public IReadOnlyDictionary<string, AudioStream> Sounds => _sounds;
 
     public AssetManager(Node rootNode)
     {
@@ -28,9 +38,7 @@ public class AssetManager
             _soundPlayers.Add(player);
         }
 
-        LoadSpriteSheets();
-        LoadFonts();
-        LoadSounds();
+        DiscoverAllAssets();
     }
 
     private void OnMusicFinished()
@@ -41,89 +49,190 @@ public class AssetManager
         }
     }
 
-    private void LoadSpriteSheets()
+    private void DiscoverAllAssets()
     {
-        string[][] sheetDefs =
-        [
-            ["res://assets/monkey_frames_iphone.kss", "res://assets/monkey_frames_iphone.png"],
-            ["res://assets/pig_frames.kss", "res://assets/pig_frames.png"],
-            ["res://assets/map_images.kss", "res://assets/map_images.png"],
-            ["res://assets/menus/ui_sprite_sheet.kss", "res://assets/menus/ui_sprite_sheet.png"],
-            ["res://assets/intro_anim_sprite_sheet.kss", "res://assets/intro_anim_sprite_sheet.png"]
-        ];
-
-        foreach (string[] def in sheetDefs)
+        string assetsDir = ProjectSettings.GlobalizePath("res://assets");
+        if (!Directory.Exists(assetsDir))
         {
-            string pPath = def[0];
-            string iPath = def[1];
-            string key = Path.GetFileName(pPath);
-            _sheets[key] = new SpriteSheet(pPath, iPath);
+            return;
+        }
+
+        DiscoverSpriteSheets(assetsDir);
+        DiscoverFonts(assetsDir);
+        DiscoverAudio(assetsDir);
+        DiscoverPrefabs(assetsDir);
+        DiscoverScenes(assetsDir);
+        DiscoverParticles(assetsDir);
+        DiscoverAnimations(assetsDir);
+    }
+
+    private void DiscoverSpriteSheets(string baseDir)
+    {
+        string[] kssFiles = Directory.GetFiles(baseDir, "*.kss", SearchOption.AllDirectories);
+        foreach (string kss in kssFiles)
+        {
+            string png = Path.ChangeExtension(kss, ".png");
+            if (File.Exists(png))
+            {
+                string key = Path.GetFileName(kss);
+                SpriteSheet sheet = new SpriteSheet(kss, png);
+                _sheets[key] = sheet;
+                string relKey = Path.GetRelativePath(baseDir, kss).Replace('\\', '/');
+                _sheets[relKey] = sheet;
+            }
         }
     }
 
-    private void LoadFonts()
+    private void DiscoverFonts(string baseDir)
     {
-        string[][] fontDefs =
-        [
-            ["hvd_22", "res://assets/fonts/hvd_22.fnt"],
-            ["hvd_20_wht", "res://assets/fonts/hvd_20_wht.fnt"],
-            ["hvd_44", "res://assets/fonts/hvd_44.fnt"],
-            ["tekton_17", "res://assets/fonts/tekton_17.fnt"]
-        ];
-
-        foreach (string[] def in fontDefs)
+        string[] fntFiles = Directory.GetFiles(baseDir, "*.fnt", SearchOption.AllDirectories);
+        foreach (string fnt in fntFiles)
         {
-            string key = def[0];
-            string path = def[1];
-            if (ResourceLoader.Exists(path))
+            string resPath = "res://" + Path.GetRelativePath(ProjectSettings.GlobalizePath("res://"), fnt).Replace('\\', '/');
+            if (ResourceLoader.Exists(resPath))
             {
-                Font font = GD.Load<Font>(path);
+                Font font = GD.Load<Font>(resPath);
                 if (font != null)
                 {
-                    _fonts[key] = font;
+                    string nameNoExt = Path.GetFileNameWithoutExtension(fnt);
+                    string fileName = Path.GetFileName(fnt);
+                    _fonts[nameNoExt] = font;
+                    _fonts[fileName] = font;
                 }
             }
         }
     }
 
-    private void LoadSounds()
+    private void DiscoverAudio(string baseDir)
     {
-        string[] soundNames =
-        [
-            "pig_boing.wav",
-            "monkey_boing.wav",
-            "Baby Monkey Wahhh (v1).wav",
-            "score_ring.wav",
-            "score_ring_ripe.wav",
-            "score_ring_pepper.wav",
-            "coin.wav",
-            "splat8.wav",
-            "piggie_warble.wav",
-            "Monkey screech single_BLASTWAVEFX_10247.wav",
-            "Baby Monkey Outro (v2).wav",
-            "angelwings.wav",
-            "bush.wav",
-            "fence.wav",
-            "pumpkin.wav",
-            "hay.wav"
-        ];
-
-        foreach (string name in soundNames)
+        string[] audioExts = ["*.wav", "*.mp3", "*.ogg"];
+        foreach (string ext in audioExts)
         {
-            string resPath = $"res://assets/audio/{name}";
-            if (ResourceLoader.Exists(resPath))
+            string[] files = Directory.GetFiles(baseDir, ext, SearchOption.AllDirectories);
+            foreach (string file in files)
             {
-                AudioStream stream = GD.Load<AudioStream>(resPath);
-                if (stream != null)
+                string resPath = "res://" + Path.GetRelativePath(ProjectSettings.GlobalizePath("res://"), file).Replace('\\', '/');
+                if (ResourceLoader.Exists(resPath))
                 {
-                    _sounds[name] = stream;
+                    AudioStream stream = GD.Load<AudioStream>(resPath);
+                    if (stream != null)
+                    {
+                        string bname = Path.GetFileName(file);
+                        string nameNoExt = Path.GetFileNameWithoutExtension(file);
+                        _sounds[bname] = stream;
+                        _sounds[nameNoExt] = stream;
+                    }
                 }
+            }
+        }
+    }
+
+    private void DiscoverPrefabs(string baseDir)
+    {
+        string[] kfabs = Directory.GetFiles(baseDir, "*.kfab", SearchOption.AllDirectories);
+        foreach (string f in kfabs)
+        {
+            if (f.EndsWith("~")) continue;
+            KFabNode node = KFabParser.Parse(f);
+            if (node != null)
+            {
+                string key = Path.GetFileName(f);
+                string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
+                _fabs[key] = node;
+                _fabs[relKey] = node;
+            }
+        }
+
+        string[] prefabs = Directory.GetFiles(baseDir, "*.prefab", SearchOption.AllDirectories);
+        foreach (string f in prefabs)
+        {
+            if (f.EndsWith("~")) continue;
+            KFabNode node = KFabParser.Parse(f);
+            if (node != null)
+            {
+                string key = Path.GetFileName(f);
+                string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
+                _fabs[key] = node;
+                _fabs[relKey] = node;
+            }
+        }
+    }
+
+    private void DiscoverScenes(string baseDir)
+    {
+        string[] scenes = Directory.GetFiles(baseDir, "*.kscene", SearchOption.AllDirectories);
+        foreach (string f in scenes)
+        {
+            if (f.EndsWith("~")) continue;
+            KSceneData scene = KSceneParser.Parse(f);
+            if (scene != null)
+            {
+                string key = Path.GetFileName(f);
+                string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
+                _scenes[key] = scene;
+                _scenes[relKey] = scene;
+            }
+        }
+    }
+
+    private void DiscoverParticles(string baseDir)
+    {
+        string[] particleFiles = Directory.GetFiles(baseDir, "*.kparticle", SearchOption.AllDirectories);
+        foreach (string f in particleFiles)
+        {
+            if (f.EndsWith("~")) continue;
+            KParticleConfig p = KParticleParser.Parse(f);
+            if (p != null)
+            {
+                string key = Path.GetFileName(f);
+                string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
+                _particles[key] = p;
+                _particles[relKey] = p;
+            }
+        }
+
+        string[] plistFiles = Directory.GetFiles(baseDir, "*.plist", SearchOption.AllDirectories);
+        foreach (string f in plistFiles)
+        {
+            if (f.EndsWith("~")) continue;
+            if (f.Contains("particle", StringComparison.OrdinalIgnoreCase))
+            {
+                KParticleConfig p = KParticleParser.Parse(f);
+                if (p != null)
+                {
+                    string key = Path.GetFileName(f);
+                    string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
+                    _particles[key] = p;
+                    _particles[relKey] = p;
+                }
+            }
+        }
+    }
+
+    private void DiscoverAnimations(string baseDir)
+    {
+        string[] kataFiles = Directory.GetFiles(baseDir, "*.kata", SearchOption.AllDirectories);
+        foreach (string f in kataFiles)
+        {
+            if (f.EndsWith("~")) continue;
+            KAnimationData anim = KAnimationParser.Parse(f);
+            if (anim != null)
+            {
+                string key = Path.GetFileName(f);
+                string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
+                _animations[key] = anim;
+                _animations[relKey] = anim;
             }
         }
     }
 
     public SpriteFrameData GetFrame(string frameName, string preferredSheet = null)
     {
+        if (string.IsNullOrEmpty(frameName))
+        {
+            return null;
+        }
+
         if (!string.IsNullOrEmpty(preferredSheet))
         {
             string bname = Path.GetFileName(preferredSheet);
@@ -156,11 +265,59 @@ public class AssetManager
 
     public Font GetFont(string fontName)
     {
+        if (string.IsNullOrEmpty(fontName))
+        {
+            return ThemeDB.FallbackFont;
+        }
+
         if (_fonts.TryGetValue(fontName, out Font font))
         {
             return font;
         }
+
+        string bname = Path.GetFileNameWithoutExtension(fontName);
+        if (_fonts.TryGetValue(bname, out Font bFont))
+        {
+            return bFont;
+        }
+
         return ThemeDB.FallbackFont;
+    }
+
+    public KFabNode GetFab(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return null;
+        if (_fabs.TryGetValue(name, out KFabNode node)) return node;
+        string bname = Path.GetFileName(name);
+        if (_fabs.TryGetValue(bname, out KFabNode bnode)) return bnode;
+        return null;
+    }
+
+    public KSceneData GetScene(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return null;
+        if (_scenes.TryGetValue(name, out KSceneData sc)) return sc;
+        string bname = Path.GetFileName(name);
+        if (_scenes.TryGetValue(bname, out KSceneData bsc)) return bsc;
+        return null;
+    }
+
+    public KParticleConfig GetParticle(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return null;
+        if (_particles.TryGetValue(name, out KParticleConfig p)) return p;
+        string bname = Path.GetFileName(name);
+        if (_particles.TryGetValue(bname, out KParticleConfig bp)) return bp;
+        return null;
+    }
+
+    public KAnimationData GetAnimation(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return null;
+        if (_animations.TryGetValue(name, out KAnimationData a)) return a;
+        string bname = Path.GetFileName(name);
+        if (_animations.TryGetValue(bname, out KAnimationData ba)) return ba;
+        return null;
     }
 
     public void PlaySound(string soundName)
@@ -183,15 +340,18 @@ public class AssetManager
                 }
             }
 
-            _soundPlayers[0].Stream = stream;
-            _soundPlayers[0].Play();
+            if (_soundPlayers.Count > 0)
+            {
+                _soundPlayers[0].Stream = stream;
+                _soundPlayers[0].Play();
+            }
         }
     }
 
     public void PlayMusic(string relPath, bool loop = true)
     {
         _musicLooping = loop;
-        string fullPath = $"res://assets/{relPath}";
+        string fullPath = relPath.StartsWith("res://") ? relPath : $"res://assets/{relPath}";
         if (ResourceLoader.Exists(fullPath))
         {
             AudioStream stream = GD.Load<AudioStream>(fullPath);
