@@ -442,14 +442,14 @@ public sealed class Hero
     public Rect2 GetPigRect()
     {
         float feetY = GroundY - PigAltitude;
-        return new Rect2(BaseX - 25.0f, feetY - 38.0f, 50.0f, 38.0f);
+        return new Rect2(BaseX - 20.0f, feetY - 35.0f, 40.0f, 33.0f);
     }
 
     public Rect2 GetMonkeyRect()
     {
         float feetY = GroundY - PigAltitude;
         float monkeyBaseY = feetY - 42.0f - MonkeyAltitude;
-        return new Rect2(BaseX - 23.0f - 12.0f, monkeyBaseY - 26.0f, 24.0f, 26.0f);
+        return new Rect2(BaseX - 32.0f, monkeyBaseY - 24.0f, 20.0f, 22.0f);
     }
 
     public void Draw(CanvasItem canvas)
