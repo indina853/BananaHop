@@ -11,6 +11,7 @@ public enum GameState
     Loading,
     Menu,
     Store,
+    Settings,
     Playing,
     Paused,
     GameOver
@@ -47,6 +48,8 @@ public partial class Main : Node2D
     private CanvasDrawProxy _worldCanvas;
     private CanvasDrawProxy _uiSpriteCanvas;
     private CanvasDrawProxy _hudTextCanvas;
+    private ShaderMaterial _worldUpscaleMat;
+    private ShaderMaterial _uiUpscaleMat;
 
     private KeyCaptureState _captureState = KeyCaptureState.Idle;
     private float _captureFeedbackTimer = 0.0f;
@@ -98,6 +101,25 @@ public partial class Main : Node2D
     private Rect2 _storePowerupsTabRect;
     private Rect2 _storeCostumesTabRect;
     private Rect2 _storeCoinsTabRect;
+    private Rect2 _settingsBtnRect;
+    private Rect2 _settingsExitBtnRect;
+    private readonly Rect2[] _settingsRowRects = new Rect2[9];
+    private readonly Rect2[] _settingsLeftRects = new Rect2[9];
+    private readonly Rect2[] _settingsRightRects = new Rect2[9];
+    private int _settingsSelectedIndex = 0;
+
+    private static readonly string[] SettingsRowLabels =
+    {
+        "DISPLAY MODE",
+        "RESOLUTION",
+        "FRAME RATE CAP",
+        "VSYNC",
+        "QUALITY PRESET",
+        "PARTICLES",
+        "PARALLAX LAYERS",
+        "TEXTURE FILTER",
+        "DIAGNOSTIC HUD"
+    };
 
     private StoreTab _storeTab = StoreTab.Powerups;
     private int _storeItemIndex = 0;
@@ -193,12 +215,6 @@ public partial class Main : Node2D
     public override void _Ready()
     {
         GetTree().AutoAcceptQuit = false;
-        if (DisplayServer.GetName() != "headless")
-        {
-            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Fullscreen);
-        }
-        DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Enabled);
-        Engine.MaxFps = 0;
         Engine.PhysicsTicksPerSecond = 60;
         Engine.MaxPhysicsStepsPerFrame = 8;
         Input.JoyConnectionChanged += OnJoyConnectionChanged;
@@ -214,11 +230,6 @@ public partial class Main : Node2D
 
         _season = SeasonalResolver.GetCurrentSeason();
         _inputConfig.Load();
-        _debugOverlay.Visible = _inputConfig.ShowTelemetryOverlay;
-        if (_debugOverlay.Visible)
-        {
-            _auditor.PerformAudit();
-        }
 
         _assetMgr = new AssetManager(this);
         _levelMgr = new LevelManager(_assetMgr);
@@ -227,13 +238,13 @@ public partial class Main : Node2D
             Season = _season
         };
 
-        ShaderMaterial worldUpscaleMat = SpriteUpscaleMaterial.Create(0.55f);
-        ShaderMaterial uiUpscaleMat = SpriteUpscaleMaterial.Create(0.45f);
+        _worldUpscaleMat = SpriteUpscaleMaterial.Create(0.55f);
+        _uiUpscaleMat = SpriteUpscaleMaterial.Create(0.45f);
 
         _worldCanvas = new CanvasDrawProxy
         {
             Name = "WorldCanvas",
-            Material = worldUpscaleMat,
+            Material = _worldUpscaleMat,
             TextureFilter = TextureFilterEnum.LinearWithMipmapsAnisotropic
         };
         _worldCanvas.SetDrawCallback(DrawWorldLayer);
@@ -242,7 +253,7 @@ public partial class Main : Node2D
         _uiSpriteCanvas = new CanvasDrawProxy
         {
             Name = "UiSpriteCanvas",
-            Material = uiUpscaleMat,
+            Material = _uiUpscaleMat,
             TextureFilter = TextureFilterEnum.LinearWithMipmapsAnisotropic
         };
         _uiSpriteCanvas.SetDrawCallback(DrawUiSpriteLayer);
@@ -255,6 +266,12 @@ public partial class Main : Node2D
         };
         _hudTextCanvas.SetDrawCallback(DrawHudTextLayer);
         AddChild(_hudTextCanvas);
+
+        ApplyHardwareConfig();
+        if (_debugOverlay.Visible)
+        {
+            _auditor.PerformAudit();
+        }
 
         LoadSaveData();
         _season = SeasonalResolver.ResolveSeason(_session.EquippedCostumeId);
@@ -704,10 +721,79 @@ public partial class Main : Node2D
         _assetMgr.PlaySound("Baby Monkey Outro (v2).wav");
     }
 
-    private static void SetWindowResolutionPreset(int width, int height)
+    private void ApplyHardwareConfig()
     {
-        DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+        Engine.MaxFps = _inputConfig.FrameRateLimit;
+        _debugOverlay.Visible = _inputConfig.ShowTelemetryOverlay;
+        _debugOverlay.ForceRefresh();
+
+        _quality.ApplyTier(_inputConfig.GraphicsTier);
+        _quality.SetParticlesEnabled(_inputConfig.ParticlesEnabled);
+        _quality.SetFullParallax(_inputConfig.FullParallax);
+
+        if (_worldCanvas != null && _uiSpriteCanvas != null && _hudTextCanvas != null)
+        {
+            switch (_inputConfig.TextureFilter)
+            {
+                case TextureFilterOption.HighQuality:
+                    _worldCanvas.Material = _worldUpscaleMat;
+                    _uiSpriteCanvas.Material = _uiUpscaleMat;
+                    _worldCanvas.TextureFilter = TextureFilterEnum.LinearWithMipmapsAnisotropic;
+                    _uiSpriteCanvas.TextureFilter = TextureFilterEnum.LinearWithMipmapsAnisotropic;
+                    _hudTextCanvas.TextureFilter = TextureFilterEnum.LinearWithMipmapsAnisotropic;
+                    break;
+                case TextureFilterOption.Standard:
+                    _worldCanvas.Material = null;
+                    _uiSpriteCanvas.Material = null;
+                    _worldCanvas.TextureFilter = TextureFilterEnum.Linear;
+                    _uiSpriteCanvas.TextureFilter = TextureFilterEnum.Linear;
+                    _hudTextCanvas.TextureFilter = TextureFilterEnum.Linear;
+                    break;
+                case TextureFilterOption.Nearest:
+                    _worldCanvas.Material = null;
+                    _uiSpriteCanvas.Material = null;
+                    _worldCanvas.TextureFilter = TextureFilterEnum.Nearest;
+                    _uiSpriteCanvas.TextureFilter = TextureFilterEnum.Nearest;
+                    _hudTextCanvas.TextureFilter = TextureFilterEnum.Nearest;
+                    break;
+            }
+        }
+
+        if (DisplayServer.GetName() == "headless")
+        {
+            return;
+        }
+
+        DisplayServer.WindowSetVsyncMode(_inputConfig.VSyncEnabled ? DisplayServer.VSyncMode.Enabled : DisplayServer.VSyncMode.Disabled);
+
         int screen = DisplayServer.WindowGetCurrentScreen();
+        if (_inputConfig.DisplayMode == DisplayModeOption.Fullscreen)
+        {
+            DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, false);
+            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Fullscreen);
+        }
+        else if (_inputConfig.DisplayMode == DisplayModeOption.Borderless)
+        {
+            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+            DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, true);
+            Vector2I screenPos = DisplayServer.ScreenGetPosition(screen);
+            Vector2I screenSize = DisplayServer.ScreenGetSize(screen);
+            if (screenSize.X > 0 && screenSize.Y > 0)
+            {
+                DisplayServer.WindowSetPosition(screenPos);
+                DisplayServer.WindowSetSize(screenSize);
+            }
+        }
+        else
+        {
+            DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, false);
+            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+            ApplyWindowedResolution(_inputConfig.ResolutionWidth, _inputConfig.ResolutionHeight, screen);
+        }
+    }
+
+    private static void ApplyWindowedResolution(int width, int height, int screen)
+    {
         Rect2I usable = DisplayServer.ScreenGetUsableRect(screen);
         int targetW = width;
         int targetH = height;
@@ -732,17 +818,96 @@ public partial class Main : Node2D
         }
     }
 
-    private static void ToggleFullscreen()
+    private void SetWindowResolutionPreset(int width, int height)
     {
-        DisplayServer.WindowMode mode = DisplayServer.WindowGetMode();
-        if (mode == DisplayServer.WindowMode.Fullscreen || mode == DisplayServer.WindowMode.ExclusiveFullscreen)
+        _inputConfig.DisplayMode = DisplayModeOption.Windowed;
+        _inputConfig.ResolutionWidth = width;
+        _inputConfig.ResolutionHeight = height;
+        ApplyHardwareConfig();
+        _inputConfig.Save();
+    }
+
+    private void ToggleFullscreen()
+    {
+        _inputConfig.DisplayMode = _inputConfig.DisplayMode == DisplayModeOption.Fullscreen
+            ? DisplayModeOption.Windowed
+            : DisplayModeOption.Fullscreen;
+        ApplyHardwareConfig();
+        _inputConfig.Save();
+    }
+
+    private void OpenSettings()
+    {
+        _state = GameState.Settings;
+        _settingsSelectedIndex = 0;
+        _captureState = KeyCaptureState.Idle;
+        _captureFeedbackTimer = 0.0f;
+        _inputRouter.Reset();
+        _mouseInactiveTimer = 0.0f;
+        if (Input.MouseMode != Input.MouseModeEnum.Visible)
         {
-            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+            Input.MouseMode = Input.MouseModeEnum.Visible;
         }
-        else
+    }
+
+    private void AdjustSettingRow(int rowIndex, int delta)
+    {
+        switch (rowIndex)
         {
-            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Fullscreen);
+            case 0:
+                _inputConfig.CycleDisplayMode(delta);
+                break;
+            case 1:
+                _inputConfig.CycleResolution(delta);
+                break;
+            case 2:
+                _inputConfig.CycleFrameRateLimit(delta);
+                break;
+            case 3:
+                _inputConfig.VSyncEnabled = !_inputConfig.VSyncEnabled;
+                break;
+            case 4:
+                _inputConfig.CycleGraphicsTier(delta);
+                break;
+            case 5:
+                _inputConfig.ParticlesEnabled = !_inputConfig.ParticlesEnabled;
+                break;
+            case 6:
+                _inputConfig.FullParallax = !_inputConfig.FullParallax;
+                break;
+            case 7:
+                _inputConfig.CycleTextureFilter(delta);
+                break;
+            case 8:
+                _inputConfig.ShowTelemetryOverlay = !_inputConfig.ShowTelemetryOverlay;
+                break;
         }
+
+        ApplyHardwareConfig();
+        if (_debugOverlay.Visible)
+        {
+            _auditor.PerformAudit();
+            _telemetry.RecordFrame(_lastFrameDt);
+        }
+        _inputConfig.Save();
+        _assetMgr.PlaySound("coin.wav");
+    }
+
+    private string GetSettingValueLabel(int rowIndex)
+    {
+        return rowIndex switch
+        {
+            0 => _inputConfig.GetDisplayModeLabel(),
+            1 => _inputConfig.GetResolutionLabel(),
+            2 => _inputConfig.GetFrameRateLabel(),
+            3 => _inputConfig.VSyncEnabled ? "On" : "Off",
+            4 => _inputConfig.GraphicsTier.ToString(),
+            5 => _inputConfig.ParticlesEnabled ? "Enabled" : "Disabled",
+            6 => _inputConfig.FullParallax ? "Full" : "Simple",
+            7 => _inputConfig.GetTextureFilterLabel(),
+            8 => _inputConfig.ShowTelemetryOverlay ? "Visible" : "Hidden",
+            _ => ""
+        };
     }
 
     public override void _Input(InputEvent @event)
@@ -866,6 +1031,10 @@ public partial class Main : Node2D
                 {
                     StartMenu();
                 }
+                else if (_state == GameState.Settings && keyEvent.Keycode == Key.Escape)
+                {
+                    StartMenu();
+                }
                 else if (_state == GameState.GameOver && keyEvent.Keycode == Key.Escape)
                 {
                     StartMenu();
@@ -908,9 +1077,36 @@ public partial class Main : Node2D
                 {
                     OpenStore();
                 }
+                else if (keyEvent.Keycode == Key.O || keyEvent.Keycode == Key.G)
+                {
+                    OpenSettings();
+                }
                 else if (keyEvent.Keycode == Key.Space || keyEvent.Keycode == Key.Enter)
                 {
                     StartGame();
+                }
+            }
+            else if (_state == GameState.Settings)
+            {
+                if (keyEvent.Keycode == Key.Escape || keyEvent.Keycode == Key.M || keyEvent.Keycode == Key.B)
+                {
+                    StartMenu();
+                }
+                else if (keyEvent.Keycode == Key.Up || keyEvent.Keycode == Key.W)
+                {
+                    _settingsSelectedIndex = (_settingsSelectedIndex + SettingsRowLabels.Length - 1) % SettingsRowLabels.Length;
+                }
+                else if (keyEvent.Keycode == Key.Down || keyEvent.Keycode == Key.S)
+                {
+                    _settingsSelectedIndex = (_settingsSelectedIndex + 1) % SettingsRowLabels.Length;
+                }
+                else if (keyEvent.Keycode == Key.Left || keyEvent.Keycode == Key.A)
+                {
+                    AdjustSettingRow(_settingsSelectedIndex, -1);
+                }
+                else if (keyEvent.Keycode == Key.Right || keyEvent.Keycode == Key.D || keyEvent.Keycode == Key.Space || keyEvent.Keycode == Key.Enter)
+                {
+                    AdjustSettingRow(_settingsSelectedIndex, 1);
                 }
             }
             else if (_state == GameState.Store)
@@ -984,10 +1180,39 @@ public partial class Main : Node2D
                         {
                             OpenStore();
                         }
+                        else if (_settingsBtnRect.HasPoint(m))
+                        {
+                            OpenSettings();
+                        }
                         else if (_keybindBtnRect.HasPoint(m))
                         {
                             _captureState = KeyCaptureState.AwaitingKey;
                             _captureFeedbackTimer = 0.0f;
+                        }
+                    }
+                    else if (_state == GameState.Settings)
+                    {
+                        if (_settingsExitBtnRect.HasPoint(m))
+                        {
+                            StartMenu();
+                        }
+                        else
+                        {
+                            for (int i = 0; i < SettingsRowLabels.Length; i++)
+                            {
+                                if (_settingsLeftRects[i].HasPoint(m))
+                                {
+                                    _settingsSelectedIndex = i;
+                                    AdjustSettingRow(i, -1);
+                                    break;
+                                }
+                                if (_settingsRightRects[i].HasPoint(m) || _settingsRowRects[i].HasPoint(m))
+                                {
+                                    _settingsSelectedIndex = i;
+                                    AdjustSettingRow(i, 1);
+                                    break;
+                                }
+                            }
                         }
                     }
                     else if (_state == GameState.Store)
@@ -1116,6 +1341,35 @@ public partial class Main : Node2D
                     else if (_storeBtnRect.HasPoint(tPos))
                     {
                         OpenStore();
+                    }
+                    else if (_settingsBtnRect.HasPoint(tPos))
+                    {
+                        OpenSettings();
+                    }
+                }
+                else if (_state == GameState.Settings)
+                {
+                    if (_settingsExitBtnRect.HasPoint(tPos))
+                    {
+                        StartMenu();
+                    }
+                    else
+                    {
+                        for (int i = 0; i < SettingsRowLabels.Length; i++)
+                        {
+                            if (_settingsLeftRects[i].HasPoint(tPos))
+                            {
+                                _settingsSelectedIndex = i;
+                                AdjustSettingRow(i, -1);
+                                break;
+                            }
+                            if (_settingsRightRects[i].HasPoint(tPos) || _settingsRowRects[i].HasPoint(tPos))
+                            {
+                                _settingsSelectedIndex = i;
+                                AdjustSettingRow(i, 1);
+                                break;
+                            }
+                        }
                     }
                 }
                 else if (_state == GameState.Store)
@@ -1329,6 +1583,29 @@ public partial class Main : Node2D
                 ExecuteStoreAction();
             }
         }
+        else if (_state == GameState.Settings)
+        {
+            if (cancelJust || startJust)
+            {
+                StartMenu();
+            }
+            else if (upJust)
+            {
+                _settingsSelectedIndex = (_settingsSelectedIndex + SettingsRowLabels.Length - 1) % SettingsRowLabels.Length;
+            }
+            else if (downJust)
+            {
+                _settingsSelectedIndex = (_settingsSelectedIndex + 1) % SettingsRowLabels.Length;
+            }
+            else if (leftJust)
+            {
+                AdjustSettingRow(_settingsSelectedIndex, -1);
+            }
+            else if (rightJust || confirmJust)
+            {
+                AdjustSettingRow(_settingsSelectedIndex, 1);
+            }
+        }
         else if (_state == GameState.Playing)
         {
             if (startJust)
@@ -1488,7 +1765,7 @@ public partial class Main : Node2D
                 StartMenu();
             }
         }
-        else if (_state == GameState.Menu || _state == GameState.Store)
+        else if (_state == GameState.Menu || _state == GameState.Store || _state == GameState.Settings)
         {
             _prevBgXMountains = _bgXMountains;
             _prevBgXHills = _bgXHills;
@@ -1591,7 +1868,7 @@ public partial class Main : Node2D
         }
         _currentSpeed = _baseSpeed * speedMult;
         UpdateParallax(dt, _currentSpeed);
-        _hero.Update(dt);
+        _hero.Update(dt, _quality);
 
         if (!_hero.IsCrashing)
         {
@@ -1842,7 +2119,7 @@ public partial class Main : Node2D
         float alpha = _state == GameState.Playing ? _clock.SubFrameInterpolation : 1.0f;
         DrawParallax(canvas, _currentLogicalW, _currentLogicalH, alpha);
 
-        if (_state == GameState.Menu || _state == GameState.Store)
+        if (_state == GameState.Menu || _state == GameState.Store || _state == GameState.Settings)
         {
             float cx = _currentLogicalW * 0.5f;
             float groundY = _currentGroundY;
@@ -1937,6 +2214,19 @@ public partial class Main : Node2D
                 canvas.DrawTextureRect(storeSpr, drawStoreRect, false, storeHov ? new Color(1.1f, 1.1f, 1.1f) : Colors.White);
             }
 
+            float settingsX = _playBtnRect.Position.X - storeW - 36.0f * uiScale;
+            _settingsBtnRect = new Rect2(settingsX, storeY, storeW, storeH);
+            bool settingsHov = _settingsBtnRect.HasPoint(_mousePos);
+            Rect2 drawSettingsRect = settingsHov
+                ? new Rect2(_settingsBtnRect.Position - new Vector2(5.0f, 5.0f) * uiScale, _settingsBtnRect.Size + new Vector2(10.0f, 10.0f) * uiScale)
+                : _settingsBtnRect;
+
+            Texture2D settingsSpr = _assetMgr.GetTexture("options_btn.png", "menus/ui_sprite_sheet.kss");
+            if (settingsSpr != null)
+            {
+                canvas.DrawTextureRect(settingsSpr, drawSettingsRect, false, settingsHov ? new Color(1.1f, 1.1f, 1.1f) : Colors.White);
+            }
+
             Texture2D coinIcon = _assetMgr.GetTexture("coin_sm.png", StoreCatalog.StoreSheet);
             if (coinIcon != null)
             {
@@ -1955,6 +2245,10 @@ public partial class Main : Node2D
         else if (_state == GameState.Store)
         {
             DrawStoreSprites(canvas, vpW, vpH, uiScale, safe);
+        }
+        else if (_state == GameState.Settings)
+        {
+            DrawSettingsSprites(canvas, vpW, vpH, uiScale, safe);
         }
         else if (_state == GameState.Playing || _state == GameState.Paused)
         {
@@ -2165,6 +2459,9 @@ public partial class Main : Node2D
             Vector2 stSz = hvdMed.GetStringSize("STORE", HorizontalAlignment.Left, -1.0f, storeLblSz);
             canvas.DrawString(hvdMed, new Vector2(_storeBtnRect.Position.X + (_storeBtnRect.Size.X - stSz.X) * 0.5f, _storeBtnRect.End.Y + 30.0f * uiScale), "STORE", HorizontalAlignment.Left, -1.0f, storeLblSz, Colors.White);
 
+            Vector2 optSz = hvdMed.GetStringSize("SETTINGS", HorizontalAlignment.Left, -1.0f, storeLblSz);
+            canvas.DrawString(hvdMed, new Vector2(_settingsBtnRect.Position.X + (_settingsBtnRect.Size.X - optSz.X) * 0.5f, _settingsBtnRect.End.Y + 30.0f * uiScale), "SETTINGS", HorizontalAlignment.Left, -1.0f, storeLblSz, Colors.White);
+
             float btnW = 420.0f * uiScale;
             float btnH = 56.0f * uiScale;
             float hintY = safe.End.Y - 14.0f * uiScale;
@@ -2222,7 +2519,7 @@ public partial class Main : Node2D
             if (primaryKey != _cachedHintKey || string.IsNullOrEmpty(_cachedHintText))
             {
                 _cachedHintKey = primaryKey;
-                _cachedHintText = $"[A]/[Left]: Monkey   |   [D]/[Right]: Pig   |   [{_inputConfig.GetPrimaryJumpKeyName()}]/Click: Smart Jump   |   [S] Store   |   [K] Remap   |   [R] Reset   |   [F11] Window   |   [ESC] Quit";
+                _cachedHintText = $"[A]/[Left]: Monkey   |   [D]/[Right]: Pig   |   [{_inputConfig.GetPrimaryJumpKeyName()}]/Click: Smart Jump   |   [S] Store   |   [O] Settings   |   [K] Remap   |   [F3] Telemetry   |   [ESC] Quit";
             }
 
             int hintFontSz = Mathf.Max(14, Mathf.RoundToInt(24.0f * uiScale));
@@ -2233,6 +2530,10 @@ public partial class Main : Node2D
         else if (_state == GameState.Store)
         {
             DrawStoreText(canvas, vpW, vpH, uiScale, safe, hvdBig, hvdMed, hvdWhite, tektonFont);
+        }
+        else if (_state == GameState.Settings)
+        {
+            DrawSettingsText(canvas, vpW, vpH, uiScale, safe, hvdBig, hvdMed, hvdWhite, tektonFont);
         }
         else if (_state == GameState.Playing || _state == GameState.Paused)
         {
@@ -2702,5 +3003,121 @@ public partial class Main : Node2D
         Vector2 shSz = tektonFont.GetStringSize(storeHint, HorizontalAlignment.Left, -1.0f, footerFontSz);
         canvas.DrawString(tektonFont, new Vector2(centerX - shSz.X * 0.5f + 1.5f * uiScale, footerY + 1.5f * uiScale), storeHint, HorizontalAlignment.Left, -1.0f, footerFontSz, new Color(0.0f, 0.0f, 0.0f, 0.75f));
         canvas.DrawString(tektonFont, new Vector2(centerX - shSz.X * 0.5f, footerY), storeHint, HorizontalAlignment.Left, -1.0f, footerFontSz, Colors.White);
+    }
+
+    private void ComputeSettingsPanelLayout(float vpW, float vpH, float uiScale, Rect2 safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH)
+    {
+        panelScale = Mathf.Min(vpW / 1920.0f, vpH / 1080.0f) * 3.6f;
+        panelW = 340.0f * panelScale;
+        panelH = 248.0f * panelScale;
+        panelX = (vpW - panelW) * 0.5f;
+        panelY = Mathf.Max(safe.Position.Y + 24.0f * uiScale, (vpH - panelH) * 0.5f - 8.0f * uiScale);
+    }
+
+    private void DrawSettingsSprites(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe)
+    {
+        canvas.DrawRect(new Rect2(0.0f, 0.0f, vpW, vpH), new Color(0.0f, 0.0f, 0.0f, 0.68f));
+
+        ComputeSettingsPanelLayout(vpW, vpH, uiScale, safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH);
+
+        Texture2D bgSpr = _assetMgr.GetTexture("store_background.png", StoreCatalog.StoreSheet);
+        if (bgSpr != null)
+        {
+            canvas.DrawTextureRect(bgSpr, new Rect2(panelX, panelY, panelW, panelH), false);
+        }
+
+        float exitW = 46.0f * panelScale;
+        float exitH = 20.0f * panelScale;
+        _settingsExitBtnRect = new Rect2(panelX + panelW - exitW - 12.0f * panelScale, panelY + 10.0f * panelScale, exitW, exitH);
+        Texture2D exitSpr = _assetMgr.GetTexture("exit_btn.png", StoreCatalog.StoreSheet);
+        if (exitSpr != null)
+        {
+            canvas.DrawTextureRect(exitSpr, _settingsExitBtnRect, false, _settingsExitBtnRect.HasPoint(_mousePos) ? new Color(1.1f, 1.1f, 1.1f) : Colors.White);
+        }
+
+        Texture2D leftSpr = _assetMgr.GetTexture("arrow_left.png", StoreCatalog.StoreSheet);
+        Texture2D rightSpr = _assetMgr.GetTexture("arrow_right.png", StoreCatalog.StoreSheet);
+
+        float rowStartY = panelY + 44.0f * panelScale;
+        float rowH = 20.5f * panelScale;
+        float rowX = panelX + 18.0f * panelScale;
+        float rowW = panelW - 36.0f * panelScale;
+        float arrowW = 11.0f * panelScale;
+        float arrowH = 15.0f * panelScale;
+
+        for (int i = 0; i < SettingsRowLabels.Length; i++)
+        {
+            float ry = rowStartY + i * rowH;
+            Rect2 rowRect = new Rect2(rowX, ry, rowW, rowH - 2.0f * panelScale);
+            _settingsRowRects[i] = rowRect;
+
+            bool hovered = rowRect.HasPoint(_mousePos);
+            bool selected = _settingsSelectedIndex == i;
+            if (hovered || selected)
+            {
+                canvas.DrawRect(rowRect, new Color(1.0f, 0.85f, 0.25f, hovered ? 0.22f : 0.14f), true);
+                canvas.DrawRect(rowRect, new Color(1.0f, 0.85f, 0.25f, 0.65f), false, 1.2f * uiScale);
+            }
+
+            float arrowY = ry + (rowRect.Size.Y - arrowH) * 0.5f;
+            Rect2 lRect = new Rect2(rowX + 148.0f * panelScale, arrowY, arrowW, arrowH);
+            Rect2 rRect = new Rect2(rowX + rowW - arrowW - 6.0f * panelScale, arrowY, arrowW, arrowH);
+            _settingsLeftRects[i] = lRect;
+            _settingsRightRects[i] = rRect;
+
+            if (leftSpr != null)
+            {
+                canvas.DrawTextureRect(leftSpr, lRect, false, lRect.HasPoint(_mousePos) ? new Color(1.15f, 1.15f, 1.15f) : Colors.White);
+            }
+            if (rightSpr != null)
+            {
+                canvas.DrawTextureRect(rightSpr, rRect, false, rRect.HasPoint(_mousePos) ? new Color(1.15f, 1.15f, 1.15f) : Colors.White);
+            }
+        }
+    }
+
+    private void DrawSettingsText(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe, Font hvdBig, Font hvdMed, Font hvdWhite, Font tektonFont)
+    {
+        ComputeSettingsPanelLayout(vpW, vpH, uiScale, safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH);
+
+        float centerX = panelX + panelW * 0.5f;
+        int titleFontSz = Mathf.Max(16, Mathf.RoundToInt(15.0f * panelScale));
+        string title = "GRAPHICS & HARDWARE";
+        Vector2 titleSz = hvdBig.GetStringSize(title, HorizontalAlignment.Left, -1.0f, titleFontSz);
+        canvas.DrawString(hvdBig, new Vector2(centerX - titleSz.X * 0.5f, panelY + 30.0f * panelScale), title, HorizontalAlignment.Left, -1.0f, titleFontSz, Colors.White);
+
+        float rowStartY = panelY + 44.0f * panelScale;
+        float rowH = 20.5f * panelScale;
+        float rowX = panelX + 18.0f * panelScale;
+        float rowW = panelW - 36.0f * panelScale;
+        float arrowW = 11.0f * panelScale;
+        float valAreaLeft = rowX + 148.0f * panelScale + arrowW;
+        float valAreaRight = rowX + rowW - arrowW - 6.0f * panelScale;
+        float valCenterX = (valAreaLeft + valAreaRight) * 0.5f;
+
+        int labelFontSz = Mathf.Max(12, Mathf.RoundToInt(10.5f * panelScale));
+        int valFontSz = Mathf.Max(12, Mathf.RoundToInt(10.5f * panelScale));
+
+        for (int i = 0; i < SettingsRowLabels.Length; i++)
+        {
+            float ry = rowStartY + i * rowH;
+            float textY = ry + 13.5f * panelScale;
+            bool active = _settingsSelectedIndex == i || _settingsRowRects[i].HasPoint(_mousePos);
+            Color rowColor = active ? Colors.Gold : Colors.White;
+
+            canvas.DrawString(hvdWhite, new Vector2(rowX + 8.0f * panelScale, textY), SettingsRowLabels[i], HorizontalAlignment.Left, -1.0f, labelFontSz, rowColor);
+
+            string valText = GetSettingValueLabel(i);
+            Vector2 valSz = tektonFont.GetStringSize(valText, HorizontalAlignment.Left, -1.0f, valFontSz);
+            canvas.DrawString(tektonFont, new Vector2(valCenterX - valSz.X * 0.5f + 1.0f * uiScale, textY + 1.0f * uiScale), valText, HorizontalAlignment.Left, -1.0f, valFontSz, new Color(0.0f, 0.0f, 0.0f, 0.75f));
+            canvas.DrawString(tektonFont, new Vector2(valCenterX - valSz.X * 0.5f, textY), valText, HorizontalAlignment.Left, -1.0f, valFontSz, rowColor);
+        }
+
+        int footerFontSz = Mathf.Max(14, Mathf.RoundToInt(24.0f * uiScale));
+        float footerY = Mathf.Min(safe.End.Y - 10.0f * uiScale, panelY + panelH + 36.0f * uiScale);
+        string settingsHint = "[UP/DOWN] Select   |   [LEFT/RIGHT] Change   |   [F3] Telemetry   |   [ESC] Save & Back";
+        Vector2 shSz = tektonFont.GetStringSize(settingsHint, HorizontalAlignment.Left, -1.0f, footerFontSz);
+        canvas.DrawString(tektonFont, new Vector2(centerX - shSz.X * 0.5f + 1.5f * uiScale, footerY + 1.5f * uiScale), settingsHint, HorizontalAlignment.Left, -1.0f, footerFontSz, new Color(0.0f, 0.0f, 0.0f, 0.75f));
+        canvas.DrawString(tektonFont, new Vector2(centerX - shSz.X * 0.5f, footerY), settingsHint, HorizontalAlignment.Left, -1.0f, footerFontSz, Colors.White);
     }
 }

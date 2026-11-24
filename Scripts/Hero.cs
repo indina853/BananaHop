@@ -563,8 +563,26 @@ public sealed class Hero
         PrevMonkeyCrashRot = MonkeyCrashRot;
     }
 
-    public void Update(float dt)
+    public void Update(float dt, QualityProfile quality = null)
     {
+        bool particlesEnabled = quality == null || quality.EnableParticles;
+        int maxParticles = quality != null ? quality.MaxActiveParticles : 80;
+        float dustInterval = quality != null ? quality.DustSpawnInterval : 0.12f;
+
+        if (!particlesEnabled)
+        {
+            for (int i = 0; i < DustParticles.Count; i++)
+            {
+                _particlePool.Return(DustParticles[i]);
+            }
+            DustParticles.Clear();
+            for (int i = 0; i < FlameParticles.Count; i++)
+            {
+                _particlePool.Return(FlameParticles[i]);
+            }
+            FlameParticles.Clear();
+        }
+
         if (IsCrashing)
         {
             CrashTimer += dt;
@@ -607,7 +625,7 @@ public sealed class Hero
                 IsInvincible = false;
             }
 
-            if (_rng.Randf() < 0.4f && FlameParticles.Count < 50)
+            if (particlesEnabled && _rng.Randf() < 0.4f && FlameParticles.Count < maxParticles)
             {
                 Particle fp = _particlePool.Rent();
                 fp.X = BaseX + _rng.RandfRange(-30.0f, 20.0f);
@@ -706,10 +724,10 @@ public sealed class Hero
             }
         }
 
-        if (PigGrounded)
+        if (PigGrounded && particlesEnabled)
         {
             DustTimer += dt;
-            if (DustTimer >= 0.12f && DustParticles.Count < 40)
+            if (DustTimer >= dustInterval && DustParticles.Count < maxParticles)
             {
                 DustTimer = 0.0f;
                 Particle dp = _particlePool.Rent();
