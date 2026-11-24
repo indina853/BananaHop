@@ -37,6 +37,7 @@ public partial class Main : Node2D
     private readonly List<LevelItem> _queryResults = new List<LevelItem>(32);
     private readonly InputBindingConfig _inputConfig = new InputBindingConfig();
     private readonly InputRouter _inputRouter = new InputRouter();
+    private readonly GameSession _session = new GameSession();
     private KeyCaptureState _captureState = KeyCaptureState.Idle;
     private float _captureFeedbackTimer = 0.0f;
     private Rect2 _keybindBtnRect;
@@ -50,13 +51,6 @@ public partial class Main : Node2D
 
     private GameState _state = GameState.Loading;
     private float _loadingTimer = 0.0f;
-
-    private int _score = 0;
-    private int _highScore = 0;
-    private int _coins = 0;
-    private int _streak = 0;
-    private int _longestStreak = 0;
-    private float _comboTimer = 0.0f;
 
     private float _bgXMountains = 0.0f;
     private float _bgXHills = 0.0f;
@@ -115,14 +109,22 @@ public partial class Main : Node2D
             {
                 string json = File.ReadAllText(globalSave);
                 using JsonDocument doc = JsonDocument.Parse(json);
-                if (doc.RootElement.TryGetProperty("high_score", out JsonElement hs))
+                int hs = 0;
+                int tc = 0;
+                int wings = 0;
+                if (doc.RootElement.TryGetProperty("high_score", out JsonElement hsEl))
                 {
-                    _highScore = hs.GetInt32();
+                    hs = hsEl.GetInt32();
                 }
-                if (doc.RootElement.TryGetProperty("total_coins", out JsonElement tc))
+                if (doc.RootElement.TryGetProperty("total_coins", out JsonElement tcEl))
                 {
-                    _coins = tc.GetInt32();
+                    tc = tcEl.GetInt32();
                 }
+                if (doc.RootElement.TryGetProperty("wings_count", out JsonElement wingsEl))
+                {
+                    wings = wingsEl.GetInt32();
+                }
+                _session.SetSavedStats(hs, tc, wings);
             }
             catch (Exception ex)
             {
@@ -138,8 +140,9 @@ public partial class Main : Node2D
         {
             var data = new
             {
-                high_score = _highScore,
-                total_coins = _coins
+                high_score = _session.HighScore,
+                total_coins = _session.TotalCoins,
+                wings_count = _session.WingsCount
             };
             string json = JsonSerializer.Serialize(data);
             File.WriteAllText(globalSave, json);
@@ -170,10 +173,7 @@ public partial class Main : Node2D
         _captureState = KeyCaptureState.Idle;
         _captureFeedbackTimer = 0.0f;
         _inputRouter.Reset();
-        _score = 0;
-        _streak = 0;
-        _longestStreak = 0;
-        _comboTimer = 0.0f;
+        _session.ResetRun();
         _currentSpeed = _baseSpeed;
         _mouseInactiveTimer = 0.0f;
         _clock.Reset();
@@ -191,12 +191,9 @@ public partial class Main : Node2D
         {
             Input.MouseMode = Input.MouseModeEnum.Visible;
         }
-        if (_score > _highScore)
-        {
-            _highScore = _score;
-        }
+        _session.EndRun();
         SaveGameData();
-        _platform.SubmitScore("leaderboard_high_score", _highScore, null);
+        _platform.SubmitScore("leaderboard_high_score", _session.HighScore, null);
         _assetMgr.StopMusic();
         _assetMgr.PlaySound("Baby Monkey Outro (v2).wav");
     }
@@ -494,14 +491,15 @@ public partial class Main : Node2D
 
             if (!_hero.IsCrashing)
             {
-                _score += (int)(_currentSpeed * dt * 0.5f);
+                _session.AddScore((int)(_currentSpeed * dt * 0.5f));
+                _session.UpdateComboTimer(dt);
                 _levelMgr.Update(dt, _currentSpeed);
 
                 _rollback.Push(new GameStateSnapshot(
                     _clock.Ticks,
-                    _score,
-                    _coins,
-                    _streak,
+                    _session.Score,
+                    _session.Coins,
+                    _session.Streak,
                     _currentSpeed,
                     _hero.PigAltitude,
                     _hero.PigVy,
@@ -512,15 +510,6 @@ public partial class Main : Node2D
                     _hero.IsInvincible,
                     _hero.InvincibleTimer
                 ));
-
-                if (_streak > 0)
-                {
-                    _comboTimer -= dt;
-                    if (_comboTimer <= 0.0f)
-                    {
-                        _streak = 0;
-                    }
-                }
 
                 Rect2 pigBox = _hero.GetPigRect();
                 Rect2 monkeyBox = _hero.GetMonkeyRect();
@@ -563,7 +552,7 @@ public partial class Main : Node2D
                             if (_hero.IsInvincible)
                             {
                                 _levelMgr.ExplodeObstacle(ent);
-                                _score += 250;
+                                _session.AddScore(250);
                             }
                             else
                             {
@@ -584,31 +573,26 @@ public partial class Main : Node2D
                             {
                                 if (pType.Contains("ripe"))
                                 {
-                                    _score += 200;
+                                    _session.AddScore(200);
                                     _assetMgr.PlaySound("score_ring_ripe.wav");
                                 }
                                 else
                                 {
-                                    _score += 100;
+                                    _session.AddScore(100);
                                     _assetMgr.PlaySound("score_ring.wav");
                                 }
-                                _streak++;
-                                _comboTimer = 4.0f;
-                                if (_streak > _longestStreak)
-                                {
-                                    _longestStreak = _streak;
-                                }
+                                _session.AddStreak();
                             }
                             else if (pType.Contains("coin"))
                             {
-                                _coins++;
-                                _score += 50;
+                                _session.AddCoin(1);
+                                _session.AddScore(50);
                                 _assetMgr.PlaySound("coin.wav");
                             }
                             else if (pType.Contains("pepper"))
                             {
                                 _hero.MakeInvincible(8.0f);
-                                _score += 300;
+                                _session.AddScore(300);
                                 _assetMgr.PlaySound("score_ring_pepper.wav");
                             }
                         }
@@ -735,18 +719,18 @@ public partial class Main : Node2D
         {
             DrawTexture(coinSpr, new Vector2(62.0f, 20.0f));
             Font tekFont = _assetMgr.GetFont("tekton_17");
-            DrawString(tekFont, new Vector2(62.0f + coinSpr.GetWidth() + 6.0f, 36.0f), _coins.ToString(), HorizontalAlignment.Left, -1.0f, 17, Colors.White);
+            DrawString(tekFont, new Vector2(62.0f + coinSpr.GetWidth() + 6.0f, 36.0f), _session.Coins.ToString(), HorizontalAlignment.Left, -1.0f, 17, Colors.White);
         }
 
         Font scoreFont = _assetMgr.GetFont("hvd_22");
-        string scoreStr = $"SCORE: {_score}";
+        string scoreStr = $"SCORE: {_session.Score}";
         Vector2 scoreSz = scoreFont.GetStringSize(scoreStr, HorizontalAlignment.Left, -1.0f, 22);
         DrawString(scoreFont, new Vector2(viewW - scoreSz.X - 16.0f, 28.0f), scoreStr, HorizontalAlignment.Left, -1.0f, 22, Colors.White);
 
-        if (_streak > 1)
+        if (_session.Streak > 1)
         {
             Font comboFont = _assetMgr.GetFont("hvd_20_wht");
-            string streakStr = $"x{_streak}";
+            string streakStr = $"x{_session.Streak}";
             Vector2 streakSz = comboFont.GetStringSize(streakStr, HorizontalAlignment.Left, -1.0f, 20);
             Texture2D bananaIcon = _assetMgr.GetTexture("banana_streak_icon.png", "menus/ui_sprite_sheet.kss");
             if (bananaIcon != null)
@@ -832,9 +816,9 @@ public partial class Main : Node2D
 
         Font tek = _assetMgr.GetFont("tekton_17");
 
-        if (_highScore > 0)
+        if (_session.HighScore > 0)
         {
-            string hs = $"BEST SCORE: {_highScore}";
+            string hs = $"BEST SCORE: {_session.HighScore}";
             Vector2 hsSz = tek.GetStringSize(hs, HorizontalAlignment.Left, -1.0f, 17);
             DrawString(tek, new Vector2(viewW - hsSz.X - 16.0f, 26.0f), hs, HorizontalAlignment.Left, -1.0f, 17, Colors.Yellow);
         }
@@ -961,16 +945,15 @@ public partial class Main : Node2D
         Font hvdWhite = _assetMgr.GetFont("hvd_20_wht") ?? _assetMgr.GetFont("hvd_22");
         Font tek = _assetMgr.GetFont("tekton_17");
 
-        DrawString(hvdMed, new Vector2(boardX + 214.0f, boardY + 53.0f), _score.ToString(), HorizontalAlignment.Left, -1.0f, 22, Colors.White);
+        DrawString(hvdMed, new Vector2(boardX + 214.0f, boardY + 53.0f), _session.Score.ToString(), HorizontalAlignment.Left, -1.0f, 22, Colors.White);
 
-        string rankText = _score >= _highScore && _score > 0 ? "1st" : "2nd";
-        DrawString(hvdWhite, new Vector2(boardX + 135.0f, boardY + 91.0f), rankText, HorizontalAlignment.Left, -1.0f, 20, Colors.White);
+        DrawString(hvdWhite, new Vector2(boardX + 135.0f, boardY + 91.0f), _session.RankText, HorizontalAlignment.Left, -1.0f, 20, Colors.White);
 
-        DrawString(hvdWhite, new Vector2(boardX + 135.0f, boardY + 133.0f), _coins.ToString(), HorizontalAlignment.Left, -1.0f, 20, Colors.White);
+        DrawString(hvdWhite, new Vector2(boardX + 135.0f, boardY + 133.0f), _session.Coins.ToString(), HorizontalAlignment.Left, -1.0f, 20, Colors.White);
 
-        DrawString(hvdWhite, new Vector2(boardX + 135.0f, boardY + 175.0f), $"x{_longestStreak}", HorizontalAlignment.Left, -1.0f, 20, Colors.White);
+        DrawString(hvdWhite, new Vector2(boardX + 135.0f, boardY + 175.0f), $"x{_session.LongestStreak}", HorizontalAlignment.Left, -1.0f, 20, Colors.White);
 
-        DrawString(hvdWhite, new Vector2(boardX + 312.0f, boardY + 168.0f), "0", HorizontalAlignment.Left, -1.0f, 20, Colors.White);
+        DrawString(hvdWhite, new Vector2(boardX + 312.0f, boardY + 168.0f), _session.WingsCount.ToString(), HorizontalAlignment.Left, -1.0f, 20, Colors.White);
 
         float btnW = 146.0f;
         float btnH = 62.0f;
@@ -992,9 +975,9 @@ public partial class Main : Node2D
 
         string kReplay = "[SPACE] Replay   |   [M] Main Menu";
         Vector2 krSz = tek.GetStringSize(kReplay, HorizontalAlignment.Left, -1.0f, 17);
-        if (_highScore > 0)
+        if (_session.HighScore > 0)
         {
-            string kBest = $"   |   BEST: {_highScore}";
+            string kBest = $"   |   BEST: {_session.HighScore}";
             Vector2 kbSz = tek.GetStringSize(kBest, HorizontalAlignment.Left, -1.0f, 17);
             float totalW = krSz.X + kbSz.X;
             float startX = cx - totalW * 0.5f;
