@@ -353,13 +353,16 @@ public partial class Main : Node2D
                             _state = GameState.Paused;
                             _assetMgr.StopMusic();
                         }
-                        else if (m.X < viewW * 0.5f)
-                        {
-                            _hero.PressMonkeyJump();
-                        }
                         else
                         {
-                            _hero.PressPigJump();
+                            if (_hero.PigGrounded)
+                            {
+                                _hero.PressPigJump();
+                            }
+                            else
+                            {
+                                _hero.PressMonkeyJump();
+                            }
                         }
                     }
                     else if (_state == GameState.Paused)
@@ -388,6 +391,14 @@ public partial class Main : Node2D
                         {
                             StartMenu();
                         }
+                        else if (_buyWingsBtnRect.HasPoint(m))
+                        {
+                            if (_session.TryBuyWings(50))
+                            {
+                                _assetMgr.PlaySound("coin.wav");
+                                SaveGameData();
+                            }
+                        }
                     }
                 }
                 else if (mouseEvent.ButtonIndex == MouseButton.Right)
@@ -401,19 +412,12 @@ public partial class Main : Node2D
         }
         else if (@event is InputEventMouseButton mouseUpEvent && !mouseUpEvent.Pressed)
         {
-            Vector2 m = GetLocalMousePosition();
             if (_state == GameState.Playing)
             {
                 if (mouseUpEvent.ButtonIndex == MouseButton.Left)
                 {
-                    if (m.X < viewW * 0.5f)
-                    {
-                        _hero.ReleaseMonkeyJump();
-                    }
-                    else
-                    {
-                        _hero.ReleasePigJump();
-                    }
+                    _hero.ReleasePigJump();
+                    _hero.ReleaseMonkeyJump();
                 }
                 else if (mouseUpEvent.ButtonIndex == MouseButton.Right)
                 {

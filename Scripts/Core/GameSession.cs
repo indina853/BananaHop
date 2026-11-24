@@ -31,6 +31,19 @@ public sealed class GameSession
         NotifyChanged();
     }
 
+    public bool TryBuyWings(int cost = 50)
+    {
+        if (TotalCoins < cost)
+        {
+            return false;
+        }
+
+        TotalCoins -= cost;
+        WingsCount++;
+        NotifyChanged();
+        return true;
+    }
+
     public void ResetRun()
     {
         PreviousHighScore = HighScore;
