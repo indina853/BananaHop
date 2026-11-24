@@ -11,6 +11,7 @@ public class SpriteFrameData
 {
     public Texture2D Texture;
     public Vector2 Size;
+    public Vector2 DrawSize;
     public Rect2I TextureRect;
     public Rect2I ColorRect;
     public Vector2I SourceSize;
@@ -46,10 +47,33 @@ public class SpriteSheet
             return;
         }
 
+        Vector2I metaSize = Vector2I.Zero;
+        if (root.TryGetValue("metadata", out object metaObj) && metaObj is Dictionary<string, object> metaDict)
+        {
+            if (metaDict.TryGetValue("size", out object metaSizeObj))
+            {
+                metaSize = ParseSizeI(metaSizeObj?.ToString());
+            }
+        }
+
         Image sheetImage = null;
+        float sheetScaleX = 1.0f;
+        float sheetScaleY = 1.0f;
         if (File.Exists(globalImage))
         {
             sheetImage = Image.LoadFromFile(globalImage);
+            if (sheetImage != null)
+            {
+                if (sheetImage.GetFormat() != Image.Format.Rgba8)
+                {
+                    sheetImage.Convert(Image.Format.Rgba8);
+                }
+                if (metaSize.X > 0 && metaSize.Y > 0)
+                {
+                    sheetScaleX = (float)sheetImage.GetWidth() / metaSize.X;
+                    sheetScaleY = (float)sheetImage.GetHeight() / metaSize.Y;
+                }
+            }
         }
 
         foreach (KeyValuePair<string, object> kv in framesDict)
@@ -133,18 +157,28 @@ public class SpriteSheet
                 {
                     int imgW = sheetImage.GetWidth();
                     int imgH = sheetImage.GetHeight();
+                    int scaledX = Mathf.RoundToInt(texRect.Position.X * sheetScaleX);
+                    int scaledY = Mathf.RoundToInt(texRect.Position.Y * sheetScaleY);
+                    int scaledW = Mathf.Max(1, Mathf.RoundToInt(texRect.Size.X * sheetScaleX));
+                    int scaledH = Mathf.Max(1, Mathf.RoundToInt(texRect.Size.Y * sheetScaleY));
                     Rect2I safeRect = new Rect2I(
-                        Math.Clamp(texRect.Position.X, 0, imgW),
-                        Math.Clamp(texRect.Position.Y, 0, imgH),
-                        Math.Clamp(texRect.Size.X, 1, Math.Max(1, imgW - texRect.Position.X)),
-                        Math.Clamp(texRect.Size.Y, 1, Math.Max(1, imgH - texRect.Position.Y))
+                        Math.Clamp(scaledX, 0, Math.Max(0, imgW - 1)),
+                        Math.Clamp(scaledY, 0, Math.Max(0, imgH - 1)),
+                        Math.Clamp(scaledW, 1, Math.Max(1, imgW - scaledX)),
+                        Math.Clamp(scaledH, 1, Math.Max(1, imgH - scaledY))
                     );
 
                     Image frameImg;
                     if (trimmed && sourceSize.X > 0 && sourceSize.Y > 0)
                     {
-                        frameImg = Image.CreateEmpty(sourceSize.X, sourceSize.Y, false, Image.Format.Rgba8);
-                        frameImg.BlitRect(sheetImage, safeRect, colorOffset);
+                        int dstW = Math.Max(1, Mathf.RoundToInt(sourceSize.X * sheetScaleX));
+                        int dstH = Math.Max(1, Mathf.RoundToInt(sourceSize.Y * sheetScaleY));
+                        Vector2I dstOffset = new Vector2I(
+                            Mathf.RoundToInt(colorOffset.X * sheetScaleX),
+                            Mathf.RoundToInt(colorOffset.Y * sheetScaleY)
+                        );
+                        frameImg = Image.CreateEmpty(dstW, dstH, false, Image.Format.Rgba8);
+                        frameImg.BlitRect(sheetImage, safeRect, dstOffset);
                     }
                     else
                     {
@@ -165,10 +199,15 @@ public class SpriteSheet
                 }
             }
 
+            Vector2 drawSize = trimmed && sourceSize.X > 0 && sourceSize.Y > 0
+                ? new Vector2(sourceSize.X, sourceSize.Y)
+                : new Vector2(texRect.Size.X, texRect.Size.Y);
+
             _frames[kv.Key] = new SpriteFrameData
             {
                 Texture = tex,
                 Size = new Vector2(sourceSize.X, sourceSize.Y),
+                DrawSize = drawSize,
                 TextureRect = texRect,
                 ColorRect = colorRect,
                 SourceSize = sourceSize,

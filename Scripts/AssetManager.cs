@@ -95,27 +95,44 @@ public class AssetManager
 
     private void DiscoverFonts(string baseDir)
     {
-        string[] fntFiles = Directory.GetFiles(baseDir, "*.fnt", SearchOption.AllDirectories);
-        foreach (string fnt in fntFiles)
+        string[] fontExts = ["*.fnt", "*.ttf", "*.otf"];
+        foreach (string ext in fontExts)
         {
-            try
+            string[] fontFiles = Directory.GetFiles(baseDir, ext, SearchOption.AllDirectories);
+            foreach (string fontPath in fontFiles)
             {
-                string resPath = "res://" + Path.GetRelativePath(ProjectSettings.GlobalizePath("res://"), fnt).Replace('\\', '/');
-                if (ResourceLoader.Exists(resPath))
+                try
                 {
-                    Font font = GD.Load<Font>(resPath);
-                    if (font != null)
+                    string resPath = "res://" + Path.GetRelativePath(ProjectSettings.GlobalizePath("res://"), fontPath).Replace('\\', '/');
+                    if (ResourceLoader.Exists(resPath))
                     {
-                        string nameNoExt = Path.GetFileNameWithoutExtension(fnt);
-                        string fileName = Path.GetFileName(fnt);
-                        _fonts[nameNoExt] = font;
-                        _fonts[fileName] = font;
+                        Font font = GD.Load<Font>(resPath);
+                        if (font != null)
+                        {
+                            if (font is FontFile fontFile)
+                            {
+                                fontFile.GenerateMipmaps = true;
+                                fontFile.Antialiasing = TextServer.FontAntialiasing.Gray;
+                                fontFile.SubpixelPositioning = TextServer.SubpixelPositioning.Auto;
+                                if (!fontPath.EndsWith(".fnt", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    fontFile.MultichannelSignedDistanceField = true;
+                                    fontFile.MsdfSize = 48;
+                                    fontFile.MsdfPixelRange = 8;
+                                }
+                            }
+
+                            string nameNoExt = Path.GetFileNameWithoutExtension(fontPath);
+                            string fileName = Path.GetFileName(fontPath);
+                            _fonts[nameNoExt] = font;
+                            _fonts[fileName] = font;
+                        }
                     }
                 }
-            }
-            catch (Exception ex)
-            {
-                GameLog.Warn("AssetManager", $"Failed to load font {fnt}: {ex.Message}");
+                catch (Exception ex)
+                {
+                    GameLog.Warn("AssetManager", $"Failed to load font {fontPath}: {ex.Message}");
+                }
             }
         }
     }
@@ -466,5 +483,14 @@ public class AssetManager
     {
         _musicLooping = false;
         _musicPlayer.Stop();
+    }
+
+    public void StopAllAudio()
+    {
+        StopMusic();
+        for (int i = 0; i < _soundPlayers.Count; i++)
+        {
+            _soundPlayers[i].Stop();
+        }
     }
 }
