@@ -74,14 +74,21 @@ public class AssetManager
         string[] kssFiles = Directory.GetFiles(baseDir, "*.kss", SearchOption.AllDirectories);
         foreach (string kss in kssFiles)
         {
-            string png = Path.ChangeExtension(kss, ".png");
-            if (File.Exists(png))
+            try
             {
-                string key = Path.GetFileName(kss);
-                SpriteSheet sheet = new SpriteSheet(kss, png);
-                _sheets[key] = sheet;
-                string relKey = Path.GetRelativePath(baseDir, kss).Replace('\\', '/');
-                _sheets[relKey] = sheet;
+                string png = Path.ChangeExtension(kss, ".png");
+                if (File.Exists(png))
+                {
+                    string key = Path.GetFileName(kss);
+                    SpriteSheet sheet = new SpriteSheet(kss, png);
+                    _sheets[key] = sheet;
+                    string relKey = Path.GetRelativePath(baseDir, kss).Replace('\\', '/');
+                    _sheets[relKey] = sheet;
+                }
+            }
+            catch (Exception ex)
+            {
+                GameLog.Warn("AssetManager", $"Failed to load spritesheet {kss}: {ex.Message}");
             }
         }
     }
@@ -91,17 +98,24 @@ public class AssetManager
         string[] fntFiles = Directory.GetFiles(baseDir, "*.fnt", SearchOption.AllDirectories);
         foreach (string fnt in fntFiles)
         {
-            string resPath = "res://" + Path.GetRelativePath(ProjectSettings.GlobalizePath("res://"), fnt).Replace('\\', '/');
-            if (ResourceLoader.Exists(resPath))
+            try
             {
-                Font font = GD.Load<Font>(resPath);
-                if (font != null)
+                string resPath = "res://" + Path.GetRelativePath(ProjectSettings.GlobalizePath("res://"), fnt).Replace('\\', '/');
+                if (ResourceLoader.Exists(resPath))
                 {
-                    string nameNoExt = Path.GetFileNameWithoutExtension(fnt);
-                    string fileName = Path.GetFileName(fnt);
-                    _fonts[nameNoExt] = font;
-                    _fonts[fileName] = font;
+                    Font font = GD.Load<Font>(resPath);
+                    if (font != null)
+                    {
+                        string nameNoExt = Path.GetFileNameWithoutExtension(fnt);
+                        string fileName = Path.GetFileName(fnt);
+                        _fonts[nameNoExt] = font;
+                        _fonts[fileName] = font;
+                    }
                 }
+            }
+            catch (Exception ex)
+            {
+                GameLog.Warn("AssetManager", $"Failed to load font {fnt}: {ex.Message}");
             }
         }
     }
@@ -114,17 +128,24 @@ public class AssetManager
             string[] files = Directory.GetFiles(baseDir, ext, SearchOption.AllDirectories);
             foreach (string file in files)
             {
-                string resPath = "res://" + Path.GetRelativePath(ProjectSettings.GlobalizePath("res://"), file).Replace('\\', '/');
-                if (ResourceLoader.Exists(resPath))
+                try
                 {
-                    AudioStream stream = GD.Load<AudioStream>(resPath);
-                    if (stream != null)
+                    string resPath = "res://" + Path.GetRelativePath(ProjectSettings.GlobalizePath("res://"), file).Replace('\\', '/');
+                    if (ResourceLoader.Exists(resPath))
                     {
-                        string bname = Path.GetFileName(file);
-                        string nameNoExt = Path.GetFileNameWithoutExtension(file);
-                        _sounds[bname] = stream;
-                        _sounds[nameNoExt] = stream;
+                        AudioStream stream = GD.Load<AudioStream>(resPath);
+                        if (stream != null)
+                        {
+                            string bname = Path.GetFileName(file);
+                            string nameNoExt = Path.GetFileNameWithoutExtension(file);
+                            _sounds[bname] = stream;
+                            _sounds[nameNoExt] = stream;
+                        }
                     }
+                }
+                catch (Exception ex)
+                {
+                    GameLog.Warn("AssetManager", $"Failed to load audio {file}: {ex.Message}");
                 }
             }
         }
@@ -136,13 +157,20 @@ public class AssetManager
         foreach (string f in kfabs)
         {
             if (f.EndsWith("~")) continue;
-            KFabNode node = KFabParser.Parse(f);
-            if (node != null)
+            try
             {
-                string key = Path.GetFileName(f);
-                string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
-                _fabs[key] = node;
-                _fabs[relKey] = node;
+                KFabNode node = KFabParser.Parse(f);
+                if (node != null)
+                {
+                    string key = Path.GetFileName(f);
+                    string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
+                    _fabs[key] = node;
+                    _fabs[relKey] = node;
+                }
+            }
+            catch (Exception ex)
+            {
+                GameLog.Warn("AssetManager", $"Failed to parse kfab {f}: {ex.Message}");
             }
         }
 
@@ -150,13 +178,20 @@ public class AssetManager
         foreach (string f in prefabs)
         {
             if (f.EndsWith("~")) continue;
-            KFabNode node = KFabParser.Parse(f);
-            if (node != null)
+            try
             {
-                string key = Path.GetFileName(f);
-                string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
-                _fabs[key] = node;
-                _fabs[relKey] = node;
+                KFabNode node = KFabParser.Parse(f);
+                if (node != null)
+                {
+                    string key = Path.GetFileName(f);
+                    string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
+                    _fabs[key] = node;
+                    _fabs[relKey] = node;
+                }
+            }
+            catch (Exception ex)
+            {
+                GameLog.Warn("AssetManager", $"Failed to parse prefab {f}: {ex.Message}");
             }
         }
     }
@@ -167,13 +202,20 @@ public class AssetManager
         foreach (string f in scenes)
         {
             if (f.EndsWith("~")) continue;
-            KSceneData scene = KSceneParser.Parse(f);
-            if (scene != null)
+            try
             {
-                string key = Path.GetFileName(f);
-                string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
-                _scenes[key] = scene;
-                _scenes[relKey] = scene;
+                KSceneData scene = KSceneParser.Parse(f);
+                if (scene != null)
+                {
+                    string key = Path.GetFileName(f);
+                    string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
+                    _scenes[key] = scene;
+                    _scenes[relKey] = scene;
+                }
+            }
+            catch (Exception ex)
+            {
+                GameLog.Warn("AssetManager", $"Failed to parse scene {f}: {ex.Message}");
             }
         }
     }
@@ -184,13 +226,20 @@ public class AssetManager
         foreach (string f in particleFiles)
         {
             if (f.EndsWith("~")) continue;
-            KParticleConfig p = KParticleParser.Parse(f);
-            if (p != null)
+            try
             {
-                string key = Path.GetFileName(f);
-                string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
-                _particles[key] = p;
-                _particles[relKey] = p;
+                KParticleConfig p = KParticleParser.Parse(f);
+                if (p != null)
+                {
+                    string key = Path.GetFileName(f);
+                    string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
+                    _particles[key] = p;
+                    _particles[relKey] = p;
+                }
+            }
+            catch (Exception ex)
+            {
+                GameLog.Warn("AssetManager", $"Failed to parse particle {f}: {ex.Message}");
             }
         }
 
@@ -200,13 +249,20 @@ public class AssetManager
             if (f.EndsWith("~")) continue;
             if (f.Contains("particle", StringComparison.OrdinalIgnoreCase))
             {
-                KParticleConfig p = KParticleParser.Parse(f);
-                if (p != null)
+                try
                 {
-                    string key = Path.GetFileName(f);
-                    string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
-                    _particles[key] = p;
-                    _particles[relKey] = p;
+                    KParticleConfig p = KParticleParser.Parse(f);
+                    if (p != null)
+                    {
+                        string key = Path.GetFileName(f);
+                        string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
+                        _particles[key] = p;
+                        _particles[relKey] = p;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    GameLog.Warn("AssetManager", $"Failed to parse plist particle {f}: {ex.Message}");
                 }
             }
         }
@@ -218,13 +274,20 @@ public class AssetManager
         foreach (string f in kataFiles)
         {
             if (f.EndsWith("~")) continue;
-            KAnimationData anim = KAnimationParser.Parse(f);
-            if (anim != null)
+            try
             {
-                string key = Path.GetFileName(f);
-                string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
-                _animations[key] = anim;
-                _animations[relKey] = anim;
+                KAnimationData anim = KAnimationParser.Parse(f);
+                if (anim != null)
+                {
+                    string key = Path.GetFileName(f);
+                    string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
+                    _animations[key] = anim;
+                    _animations[relKey] = anim;
+                }
+            }
+            catch (Exception ex)
+            {
+                GameLog.Warn("AssetManager", $"Failed to parse animation {f}: {ex.Message}");
             }
         }
     }
