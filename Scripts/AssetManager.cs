@@ -14,6 +14,7 @@ public class AssetManager
     private readonly Dictionary<string, KSceneData> _scenes = new Dictionary<string, KSceneData>(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, KParticleConfig> _particles = new Dictionary<string, KParticleConfig>(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, KAnimationData> _animations = new Dictionary<string, KAnimationData>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, SpriteFrameData> _frameLookupCache = new Dictionary<string, SpriteFrameData>(StringComparer.OrdinalIgnoreCase);
 
     private readonly AudioStreamPlayer _musicPlayer;
     private readonly List<AudioStreamPlayer> _soundPlayers = new List<AudioStreamPlayer>(16);
@@ -235,6 +236,12 @@ public class AssetManager
             return null;
         }
 
+        string cacheKey = string.IsNullOrEmpty(preferredSheet) ? frameName : $"{preferredSheet}::{frameName}";
+        if (_frameLookupCache.TryGetValue(cacheKey, out SpriteFrameData cached))
+        {
+            return cached;
+        }
+
         if (!string.IsNullOrEmpty(preferredSheet))
         {
             string bname = Path.GetFileName(preferredSheet);
@@ -243,6 +250,7 @@ public class AssetManager
                 SpriteFrameData f = sheet.GetFrame(frameName);
                 if (f != null)
                 {
+                    _frameLookupCache[cacheKey] = f;
                     return f;
                 }
             }
@@ -253,6 +261,7 @@ public class AssetManager
             SpriteFrameData f = sheet.GetFrame(frameName);
             if (f != null)
             {
+                _frameLookupCache[cacheKey] = f;
                 return f;
             }
         }
