@@ -678,22 +678,22 @@ public partial class Main : Node2D
                         string pType = (ent.Prefab ?? "").ToLowerInvariant();
                         if (pType.Contains("banana"))
                         {
+                            _session.AddStreak();
                             if (pType.Contains("ripe"))
                             {
-                                _session.AddScore(200);
+                                _session.AddScore(200, true);
                                 _assetMgr.PlaySound("score_ring_ripe.wav");
                             }
                             else
                             {
-                                _session.AddScore(100);
+                                _session.AddScore(100, true);
                                 _assetMgr.PlaySound("score_ring.wav");
                             }
-                            _session.AddStreak();
                         }
                         else if (pType.Contains("coin"))
                         {
                             _session.AddCoin(1);
-                            _session.AddScore(50);
+                            _session.AddScore(50, true);
                             _assetMgr.PlaySound("coin.wav");
                         }
                         else if (pType.Contains("pepper"))

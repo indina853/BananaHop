@@ -57,14 +57,17 @@ public sealed class GameSession
         NotifyChanged();
     }
 
-    public void AddScore(int amount)
+    public int StreakMultiplier => Streak > 1 ? Math.Min(10, Streak) : 1;
+
+    public void AddScore(int amount, bool applyStreak = false)
     {
         if (amount <= 0)
         {
             return;
         }
 
-        Score += amount;
+        int finalAmount = applyStreak ? amount * StreakMultiplier : amount;
+        Score += finalAmount;
         if (Score > HighScore)
         {
             HighScore = Score;
