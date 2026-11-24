@@ -74,6 +74,9 @@ public partial class Main : Node2D
 
     private float _mouseInactiveTimer = 0.0f;
     private const float MouseHideDelay = 1.8f;
+    private Vector2 _mousePos = new Vector2(-1000.0f, -1000.0f);
+    private bool _isMouseDown;
+    private int _pauseMenuIndex;
 
     private readonly string _saveFilePath = "user://save_data.json";
 
@@ -243,6 +246,7 @@ public partial class Main : Node2D
 
         if (@event is InputEventMouseMotion mouseMotion)
         {
+            _mousePos = mouseMotion.Position;
             if (mouseMotion.Relative.LengthSquared() > 2.0f)
             {
                 _mouseInactiveTimer = 0.0f;
@@ -252,8 +256,10 @@ public partial class Main : Node2D
                 }
             }
         }
-        else if (@event is InputEventMouseButton)
+        else if (@event is InputEventMouseButton mouseBtn)
         {
+            _mousePos = mouseBtn.Position;
+            _isMouseDown = mouseBtn.Pressed;
             _mouseInactiveTimer = 0.0f;
             if (Input.MouseMode != Input.MouseModeEnum.Visible)
             {
@@ -317,12 +323,40 @@ public partial class Main : Node2D
                 if (_state == GameState.Playing)
                 {
                     _state = GameState.Paused;
+                    _pauseMenuIndex = 0;
                     _assetMgr.StopMusic();
                 }
                 else if (_state == GameState.Paused)
                 {
                     _state = GameState.Playing;
                     _assetMgr.PlayMusic("BabyMonkeyLoopable.mp3", true);
+                }
+            }
+            else if (_state == GameState.Paused)
+            {
+                if (keyEvent.Keycode == Key.Up || keyEvent.Keycode == Key.W)
+                {
+                    _pauseMenuIndex = (_pauseMenuIndex + 2) % 3;
+                }
+                else if (keyEvent.Keycode == Key.Down || keyEvent.Keycode == Key.S)
+                {
+                    _pauseMenuIndex = (_pauseMenuIndex + 1) % 3;
+                }
+                else if (keyEvent.Keycode == Key.Space || keyEvent.Keycode == Key.Enter)
+                {
+                    if (_pauseMenuIndex == 0)
+                    {
+                        _state = GameState.Playing;
+                        _assetMgr.PlayMusic("BabyMonkeyLoopable.mp3", true);
+                    }
+                    else if (_pauseMenuIndex == 1)
+                    {
+                        StartGame();
+                    }
+                    else if (_pauseMenuIndex == 2)
+                    {
+                        StartMenu();
+                    }
                 }
             }
             else if (_state == GameState.Menu)
@@ -938,20 +972,24 @@ public partial class Main : Node2D
         _restartPauseBtnRect = new Rect2(cx - 70.0f, 160.0f, 140.0f, 36.0f);
         _quitPauseBtnRect = new Rect2(cx - 70.0f, 210.0f, 140.0f, 36.0f);
 
-        DrawRect(_resumeBtnRect, new Color(0.24f, 0.16f, 0.08f), true);
-        DrawRect(_resumeBtnRect, Colors.Gold, false, 2.0f);
+        bool resumeHov = _resumeBtnRect.HasPoint(_mousePos) || _pauseMenuIndex == 0;
+        bool restartHov = _restartPauseBtnRect.HasPoint(_mousePos) || _pauseMenuIndex == 1;
+        bool quitHov = _quitPauseBtnRect.HasPoint(_mousePos) || _pauseMenuIndex == 2;
+
+        DrawRect(_resumeBtnRect, resumeHov ? new Color(0.38f, 0.25f, 0.12f) : new Color(0.24f, 0.16f, 0.08f), true);
+        DrawRect(_resumeBtnRect, resumeHov ? Colors.Yellow : Colors.Gold, false, resumeHov ? 3.0f : 2.0f);
         Vector2 rSz = hvdMed.GetStringSize(rTxt, HorizontalAlignment.Left, -1.0f, 22);
-        DrawString(hvdMed, new Vector2(_resumeBtnRect.Position.X + (_resumeBtnRect.Size.X - rSz.X) * 0.5f, _resumeBtnRect.Position.Y + 26.0f), rTxt, HorizontalAlignment.Left, -1.0f, 22, Colors.White);
+        DrawString(hvdMed, new Vector2(_resumeBtnRect.Position.X + (_resumeBtnRect.Size.X - rSz.X) * 0.5f, _resumeBtnRect.Position.Y + 26.0f), rTxt, HorizontalAlignment.Left, -1.0f, 22, resumeHov ? Colors.Yellow : Colors.White);
 
-        DrawRect(_restartPauseBtnRect, new Color(0.24f, 0.16f, 0.08f), true);
-        DrawRect(_restartPauseBtnRect, Colors.Gold, false, 2.0f);
+        DrawRect(_restartPauseBtnRect, restartHov ? new Color(0.38f, 0.25f, 0.12f) : new Color(0.24f, 0.16f, 0.08f), true);
+        DrawRect(_restartPauseBtnRect, restartHov ? Colors.Yellow : Colors.Gold, false, restartHov ? 3.0f : 2.0f);
         Vector2 rstSz = hvdMed.GetStringSize(rstTxt, HorizontalAlignment.Left, -1.0f, 22);
-        DrawString(hvdMed, new Vector2(_restartPauseBtnRect.Position.X + (_restartPauseBtnRect.Size.X - rstSz.X) * 0.5f, _restartPauseBtnRect.Position.Y + 26.0f), rstTxt, HorizontalAlignment.Left, -1.0f, 22, Colors.White);
+        DrawString(hvdMed, new Vector2(_restartPauseBtnRect.Position.X + (_restartPauseBtnRect.Size.X - rstSz.X) * 0.5f, _restartPauseBtnRect.Position.Y + 26.0f), rstTxt, HorizontalAlignment.Left, -1.0f, 22, restartHov ? Colors.Yellow : Colors.White);
 
-        DrawRect(_quitPauseBtnRect, new Color(0.24f, 0.16f, 0.08f), true);
-        DrawRect(_quitPauseBtnRect, Colors.Gold, false, 2.0f);
+        DrawRect(_quitPauseBtnRect, quitHov ? new Color(0.38f, 0.25f, 0.12f) : new Color(0.24f, 0.16f, 0.08f), true);
+        DrawRect(_quitPauseBtnRect, quitHov ? Colors.Yellow : Colors.Gold, false, quitHov ? 3.0f : 2.0f);
         Vector2 qSz = hvdMed.GetStringSize(qTxt, HorizontalAlignment.Left, -1.0f, 22);
-        DrawString(hvdMed, new Vector2(_quitPauseBtnRect.Position.X + (_quitPauseBtnRect.Size.X - qSz.X) * 0.5f, _quitPauseBtnRect.Position.Y + 26.0f), qTxt, HorizontalAlignment.Left, -1.0f, 22, Colors.White);
+        DrawString(hvdMed, new Vector2(_quitPauseBtnRect.Position.X + (_quitPauseBtnRect.Size.X - qSz.X) * 0.5f, _quitPauseBtnRect.Position.Y + 26.0f), qTxt, HorizontalAlignment.Left, -1.0f, 22, quitHov ? Colors.Yellow : Colors.White);
     }
 
     private void DrawGameOver(float viewW, float viewH)
