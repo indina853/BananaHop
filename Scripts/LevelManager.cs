@@ -897,24 +897,24 @@ public class LevelManager
                 continue;
             }
 
-            Texture2D spr = _assetMgr.GetTexture(ter.Frame, ter.Sheet);
-            if (spr == null)
+            SpriteFrameData spr = _assetMgr.GetFrame(ter.Frame, ter.Sheet);
+            if (spr?.Texture == null)
             {
                 continue;
             }
 
-            Vector2 sz = spr.GetSize();
+            Vector2 sz = spr.DrawSize;
             float ty = GroundY - 3.0f;
             if (ter.ScaleX < 0)
             {
                 Transform2D xform = new Transform2D(0.0f, new Vector2(ter.ScaleX, 1.0f), 0.0f, new Vector2(tx, ty));
                 canvas.DrawSetTransformMatrix(xform);
-                canvas.DrawTexture(spr, new Vector2(-sz.X * 0.5f, 0.0f));
+                canvas.DrawTextureRect(spr.Texture, new Rect2(new Vector2(-sz.X * 0.5f, 0.0f), sz), false);
                 canvas.DrawSetTransformMatrix(Transform2D.Identity);
             }
             else
             {
-                canvas.DrawTexture(spr, new Vector2(tx - sz.X * 0.5f, ty));
+                canvas.DrawTextureRect(spr.Texture, new Rect2(new Vector2(tx - sz.X * 0.5f, ty), sz), false);
             }
         }
 
@@ -932,13 +932,13 @@ public class LevelManager
                 continue;
             }
 
-            Texture2D spr = _assetMgr.GetTexture(ent.Frame, ent.Sheet);
-            if (spr == null)
+            SpriteFrameData spr = _assetMgr.GetFrame(ent.Frame, ent.Sheet);
+            if (spr?.Texture == null)
             {
                 continue;
             }
 
-            Vector2 sz = spr.GetSize();
+            Vector2 sz = spr.DrawSize;
             Vector2 pos;
             if (ent.IsObstacle)
             {
@@ -955,12 +955,12 @@ public class LevelManager
             {
                 Transform2D xform = new Transform2D(0.0f, new Vector2(ent.ScaleX, 1.0f), 0.0f, new Vector2(ex, pos.Y + sz.Y * 0.5f));
                 canvas.DrawSetTransformMatrix(xform);
-                canvas.DrawTexture(spr, new Vector2(-sz.X * 0.5f, -sz.Y * 0.5f));
+                canvas.DrawTextureRect(spr.Texture, new Rect2(-sz * 0.5f, sz), false);
                 canvas.DrawSetTransformMatrix(Transform2D.Identity);
             }
             else
             {
-                canvas.DrawTexture(spr, pos);
+                canvas.DrawTextureRect(spr.Texture, new Rect2(pos, sz), false);
             }
         }
 
@@ -972,8 +972,8 @@ public class LevelManager
                 continue;
             }
 
-            Texture2D spr = _assetMgr.GetTexture(frag.Frame, frag.Sheet);
-            if (spr == null)
+            SpriteFrameData spr = _assetMgr.GetFrame(frag.Frame, frag.Sheet);
+            if (spr?.Texture == null)
             {
                 continue;
             }
@@ -981,10 +981,10 @@ public class LevelManager
             float fx = Mathf.Lerp(frag.PrevX, frag.X, t);
             float fy = Mathf.Lerp(frag.PrevY, frag.Y, t);
             float fAngle = Mathf.Lerp(frag.PrevAngle, frag.Angle, t);
-            Vector2 sz = spr.GetSize();
+            Vector2 sz = spr.DrawSize;
             Transform2D xform = new Transform2D(fAngle, new Vector2(fx, fy));
             canvas.DrawSetTransformMatrix(xform);
-            canvas.DrawTexture(spr, new Vector2(-sz.X * 0.5f, -sz.Y * 0.5f));
+            canvas.DrawTextureRect(spr.Texture, new Rect2(-sz * 0.5f, sz), false);
             canvas.DrawSetTransformMatrix(Transform2D.Identity);
         }
     }

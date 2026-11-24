@@ -317,7 +317,7 @@ public sealed class Hero
         Vector2 drawPos = overlayFrame.Trimmed
             ? canvasTopLeft
             : canvasTopLeft + new Vector2(overlayFrame.ColorRect.Position.X, overlayFrame.ColorRect.Position.Y);
-        canvas.DrawTexture(overlayFrame.Texture, drawPos);
+        canvas.DrawTextureRect(overlayFrame.Texture, new Rect2(drawPos, overlayFrame.DrawSize), false);
     }
 
     private static void DrawCostumeOverlayCentered(CanvasItem canvas, SpriteFrameData overlayFrame)
@@ -332,7 +332,7 @@ public sealed class Hero
         {
             localPos += new Vector2(overlayFrame.ColorRect.Position.X, overlayFrame.ColorRect.Position.Y);
         }
-        canvas.DrawTexture(overlayFrame.Texture, localPos);
+        canvas.DrawTextureRect(overlayFrame.Texture, new Rect2(localPos, overlayFrame.DrawSize), false);
     }
 
     public Hero(AssetManager assetMgr)
@@ -791,24 +791,24 @@ public sealed class Hero
 
         if (!IsCrashing)
         {
-            Texture2D pigSh = _assetMgr.GetTexture("shadow_pig.png", "pig_frames.kss");
-            if (pigSh != null)
+            SpriteFrameData pigSh = _assetMgr.GetFrame("shadow_pig.png", "pig_frames.kss");
+            if (pigSh?.Texture != null)
             {
                 float scale = Mathf.Max(0.4f, 1.0f - (pigAlt / 200.0f));
-                Vector2 sz = pigSh.GetSize() * scale;
+                Vector2 sz = pigSh.DrawSize * scale;
                 Vector2 pos = new Vector2(BaseX - sz.X * 0.5f, GroundY - sz.Y * 0.5f);
-                canvas.DrawTextureRect(pigSh, new Rect2(pos, sz), false);
+                canvas.DrawTextureRect(pigSh.Texture, new Rect2(pos, sz), false);
             }
 
             if (!MonkeyGrounded)
             {
-                Texture2D mSh = _assetMgr.GetTexture("shadow_monkey.png", "intro_anim_sprite_sheet.kss");
-                if (mSh != null)
+                SpriteFrameData mSh = _assetMgr.GetFrame("shadow_monkey.png", "intro_anim_sprite_sheet.kss");
+                if (mSh?.Texture != null)
                 {
                     float mScale = Mathf.Max(0.4f, 1.0f - (monkeyAlt / 200.0f));
-                    Vector2 msz = mSh.GetSize() * mScale;
+                    Vector2 msz = mSh.DrawSize * mScale;
                     Vector2 mpos = new Vector2(monkeyBaseX - msz.X * 0.5f, (feetY - 42.0f) - msz.Y * 0.5f);
-                    canvas.DrawTextureRect(mSh, new Rect2(mpos, msz), false);
+                    canvas.DrawTextureRect(mSh.Texture, new Rect2(mpos, msz), false);
                 }
             }
 
@@ -825,15 +825,15 @@ public sealed class Hero
                 pCostumeFrame = GetPigRunCostumeFrame(Season, AnimFrame);
             }
 
-            Texture2D pSpr = _assetMgr.GetTexture(pFrame, "pig_frames.kss");
-            if (pSpr != null)
+            SpriteFrameData pSpr = _assetMgr.GetFrame(pFrame, "pig_frames.kss");
+            if (pSpr?.Texture != null)
             {
-                Vector2 pPos = new Vector2(BaseX - pSpr.GetWidth() * 0.5f, feetY - pSpr.GetHeight());
-                canvas.DrawTexture(pSpr, pPos);
+                Vector2 pPos = new Vector2(BaseX - pSpr.DrawSize.X * 0.5f, feetY - pSpr.DrawSize.Y);
+                canvas.DrawTextureRect(pSpr.Texture, new Rect2(pPos, pSpr.DrawSize), false);
                 if (pCostumeFrame != null)
                 {
                     SpriteFrameData pCostume = _assetMgr.GetFrame(pCostumeFrame, SeasonalResolver.GetSeasonalPigSheet(Season));
-                    DrawCostumeOverlay(canvas, pPos, pSpr.GetSize(), pCostume);
+                    DrawCostumeOverlay(canvas, pPos, pSpr.DrawSize, pCostume);
                 }
             }
 
@@ -861,15 +861,15 @@ public sealed class Hero
                 mCostumeFrame = GetMonkeyRideCostumeFrame(Season, AnimFrame);
             }
 
-            Texture2D mSpr = _assetMgr.GetTexture(mFrame, "monkey_frames_iphone.kss");
-            if (mSpr != null)
+            SpriteFrameData mSpr = _assetMgr.GetFrame(mFrame, "monkey_frames_iphone.kss");
+            if (mSpr?.Texture != null)
             {
-                Vector2 mPos = new Vector2(monkeyBaseX - mSpr.GetWidth() * 0.5f, monkeyBaseY - mSpr.GetHeight());
-                canvas.DrawTexture(mSpr, mPos);
+                Vector2 mPos = new Vector2(monkeyBaseX - mSpr.DrawSize.X * 0.5f, monkeyBaseY - mSpr.DrawSize.Y);
+                canvas.DrawTextureRect(mSpr.Texture, new Rect2(mPos, mSpr.DrawSize), false);
                 if (mCostumeFrame != null)
                 {
                     SpriteFrameData mCostume = _assetMgr.GetFrame(mCostumeFrame, SeasonalResolver.GetSeasonalHeroSheet(Season));
-                    DrawCostumeOverlay(canvas, mPos, mSpr.GetSize(), mCostume);
+                    DrawCostumeOverlay(canvas, mPos, mSpr.DrawSize, mCostume);
                 }
             }
         }
@@ -880,12 +880,12 @@ public sealed class Hero
             float mCrashY = Mathf.Lerp(PrevMonkeyCrashY, MonkeyCrashY, t);
             float mCrashRot = Mathf.Lerp(PrevMonkeyCrashRot, MonkeyCrashRot, t);
 
-            Texture2D pSpr = _assetMgr.GetTexture("pig_crash.png", "pig_frames.kss");
-            if (pSpr != null)
+            SpriteFrameData pSpr = _assetMgr.GetFrame("pig_crash.png", "pig_frames.kss");
+            if (pSpr?.Texture != null)
             {
-                Transform2D xform = new Transform2D(crashRot, new Vector2(BaseX, GroundY - pSpr.GetHeight() * 0.5f));
+                Transform2D xform = new Transform2D(crashRot, new Vector2(BaseX, GroundY - pSpr.DrawSize.Y * 0.5f));
                 canvas.DrawSetTransformMatrix(xform);
-                canvas.DrawTexture(pSpr, new Vector2(-pSpr.GetWidth() * 0.5f, -pSpr.GetHeight() * 0.5f));
+                canvas.DrawTextureRect(pSpr.Texture, new Rect2(-pSpr.DrawSize * 0.5f, pSpr.DrawSize), false);
                 string pCrashCostumeFrame = GetPigCrashCostumeFrame(Season);
                 if (pCrashCostumeFrame != null)
                 {
@@ -895,12 +895,12 @@ public sealed class Hero
                 canvas.DrawSetTransformMatrix(Transform2D.Identity);
             }
 
-            Texture2D mSpr = _assetMgr.GetTexture("monkey_fall_1.png", "monkey_frames_iphone.kss");
-            if (mSpr != null)
+            SpriteFrameData mSpr = _assetMgr.GetFrame("monkey_fall_1.png", "monkey_frames_iphone.kss");
+            if (mSpr?.Texture != null)
             {
-                Transform2D mxform = new Transform2D(mCrashRot, new Vector2(BaseX + mCrashX, GroundY - mCrashY - mSpr.GetHeight() * 0.5f));
+                Transform2D mxform = new Transform2D(mCrashRot, new Vector2(BaseX + mCrashX, GroundY - mCrashY - mSpr.DrawSize.Y * 0.5f));
                 canvas.DrawSetTransformMatrix(mxform);
-                canvas.DrawTexture(mSpr, new Vector2(-mSpr.GetWidth() * 0.5f, -mSpr.GetHeight() * 0.5f));
+                canvas.DrawTextureRect(mSpr.Texture, new Rect2(-mSpr.DrawSize * 0.5f, mSpr.DrawSize), false);
                 string mFallCostumeFrame = GetMonkeyFallCostumeFrame(Season);
                 if (mFallCostumeFrame != null)
                 {
