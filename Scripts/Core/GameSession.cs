@@ -16,18 +16,20 @@ public sealed class GameSession
     public int TotalCoins { get; private set; }
     public int Streak { get; private set; }
     public int LongestStreak { get; private set; }
+    public int RecordStreak { get; private set; }
     public int WingsCount { get; private set; }
     public float ComboTimer { get; private set; }
 
     public bool IsNewHighScore => Score > PreviousHighScore && Score > 0;
     public string RankText => IsNewHighScore ? "1st" : "2nd";
 
-    public void SetSavedStats(int highScore, int totalCoins, int wingsCount = 0)
+    public void SetSavedStats(int highScore, int totalCoins, int wingsCount = 0, int recordStreak = 0)
     {
         HighScore = highScore;
         PreviousHighScore = highScore;
         TotalCoins = totalCoins;
         WingsCount = wingsCount;
+        RecordStreak = recordStreak;
         NotifyChanged();
     }
 
@@ -130,6 +132,11 @@ public sealed class GameSession
         if (Score > HighScore)
         {
             HighScore = Score;
+        }
+
+        if (LongestStreak > RecordStreak)
+        {
+            RecordStreak = LongestStreak;
         }
 
         NotifyChanged();

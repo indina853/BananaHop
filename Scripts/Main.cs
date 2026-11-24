@@ -103,32 +103,50 @@ public partial class Main : Node2D
     private void LoadSaveData()
     {
         string globalSave = ProjectSettings.GlobalizePath(_saveFilePath);
-        if (File.Exists(globalSave))
+        if (!File.Exists(globalSave))
         {
+            return;
+        }
+
+        try
+        {
+            string json = File.ReadAllText(globalSave);
+            using JsonDocument doc = JsonDocument.Parse(json);
+            JsonElement root = doc.RootElement;
+            int hs = 0;
+            int tc = 0;
+            int wings = 0;
+            int streak = 0;
+
+            if (root.TryGetProperty("high_score", out JsonElement hsEl) && hsEl.ValueKind == JsonValueKind.Number)
+            {
+                hs = hsEl.GetInt32();
+            }
+            if (root.TryGetProperty("total_coins", out JsonElement tcEl) && tcEl.ValueKind == JsonValueKind.Number)
+            {
+                tc = tcEl.GetInt32();
+            }
+            if (root.TryGetProperty("wings_count", out JsonElement wingsEl) && wingsEl.ValueKind == JsonValueKind.Number)
+            {
+                wings = wingsEl.GetInt32();
+            }
+            if (root.TryGetProperty("record_streak", out JsonElement streakEl) && streakEl.ValueKind == JsonValueKind.Number)
+            {
+                streak = streakEl.GetInt32();
+            }
+
+            _session.SetSavedStats(hs, tc, wings, streak);
+        }
+        catch (Exception ex)
+        {
+            GameLog.Warn("Main", $"LoadSaveData parse warning: {ex.Message}");
+            string corruptBackup = globalSave + ".corrupt";
             try
             {
-                string json = File.ReadAllText(globalSave);
-                using JsonDocument doc = JsonDocument.Parse(json);
-                int hs = 0;
-                int tc = 0;
-                int wings = 0;
-                if (doc.RootElement.TryGetProperty("high_score", out JsonElement hsEl))
-                {
-                    hs = hsEl.GetInt32();
-                }
-                if (doc.RootElement.TryGetProperty("total_coins", out JsonElement tcEl))
-                {
-                    tc = tcEl.GetInt32();
-                }
-                if (doc.RootElement.TryGetProperty("wings_count", out JsonElement wingsEl))
-                {
-                    wings = wingsEl.GetInt32();
-                }
-                _session.SetSavedStats(hs, tc, wings);
+                File.Copy(globalSave, corruptBackup, true);
             }
-            catch (Exception ex)
+            catch
             {
-                GameLog.Warn("Main", $"LoadSaveData parse warning: {ex.Message}");
             }
         }
     }
@@ -136,20 +154,39 @@ public partial class Main : Node2D
     private void SaveGameData()
     {
         string globalSave = ProjectSettings.GlobalizePath(_saveFilePath);
+        string tempPath = globalSave + ".tmp";
         try
         {
             var data = new
             {
+                version = 2,
                 high_score = _session.HighScore,
                 total_coins = _session.TotalCoins,
-                wings_count = _session.WingsCount
+                wings_count = _session.WingsCount,
+                record_streak = _session.RecordStreak
             };
-            string json = JsonSerializer.Serialize(data);
-            File.WriteAllText(globalSave, json);
+            string json = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
+            string dir = Path.GetDirectoryName(globalSave);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+            File.WriteAllText(tempPath, json);
+            File.Move(tempPath, globalSave, true);
         }
         catch (Exception ex)
         {
             GameLog.Error("Main", $"SaveGameData error: {ex.Message}");
+            if (File.Exists(tempPath))
+            {
+                try
+                {
+                    File.Delete(tempPath);
+                }
+                catch
+                {
+                }
+            }
         }
     }
 
