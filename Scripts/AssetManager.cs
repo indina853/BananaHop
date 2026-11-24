@@ -16,7 +16,9 @@ public class AssetManager
     private readonly Dictionary<string, KAnimationData> _animations = new Dictionary<string, KAnimationData>(StringComparer.OrdinalIgnoreCase);
 
     private readonly AudioStreamPlayer _musicPlayer;
-    private readonly List<AudioStreamPlayer> _soundPlayers = new List<AudioStreamPlayer>();
+    private readonly List<AudioStreamPlayer> _soundPlayers = new List<AudioStreamPlayer>(16);
+    private readonly Dictionary<string, AudioStream> _musicStreams = new Dictionary<string, AudioStream>(StringComparer.OrdinalIgnoreCase);
+    private int _soundPlayerIndex;
     private readonly Node _rootNode;
     private bool _musicLooping = true;
 
@@ -31,7 +33,7 @@ public class AssetManager
         _musicPlayer.Finished += OnMusicFinished;
         _rootNode.AddChild(_musicPlayer);
 
-        for (int i = 0; i < 8; i++)
+        for (int i = 0; i < 16; i++)
         {
             AudioStreamPlayer player = new AudioStreamPlayer();
             _rootNode.AddChild(player);
@@ -328,23 +330,32 @@ public class AssetManager
         }
 
         string bname = Path.GetFileName(soundName);
-        if (_sounds.TryGetValue(bname, out AudioStream stream))
+        if (!_sounds.TryGetValue(bname, out AudioStream stream))
         {
-            foreach (AudioStreamPlayer player in _soundPlayers)
+            string nameNoExt = Path.GetFileNameWithoutExtension(soundName);
+            if (!_sounds.TryGetValue(nameNoExt, out stream))
             {
-                if (!player.Playing)
-                {
-                    player.Stream = stream;
-                    player.Play();
-                    return;
-                }
+                return;
             }
+        }
 
-            if (_soundPlayers.Count > 0)
+        for (int i = 0; i < _soundPlayers.Count; i++)
+        {
+            AudioStreamPlayer player = _soundPlayers[i];
+            if (!player.Playing)
             {
-                _soundPlayers[0].Stream = stream;
-                _soundPlayers[0].Play();
+                player.Stream = stream;
+                player.Play();
+                return;
             }
+        }
+
+        if (_soundPlayers.Count > 0)
+        {
+            AudioStreamPlayer fallbackPlayer = _soundPlayers[_soundPlayerIndex % _soundPlayers.Count];
+            _soundPlayerIndex++;
+            fallbackPlayer.Stream = stream;
+            fallbackPlayer.Play();
         }
     }
 
@@ -352,15 +363,27 @@ public class AssetManager
     {
         _musicLooping = loop;
         string fullPath = relPath.StartsWith("res://") ? relPath : $"res://assets/{relPath}";
-        if (ResourceLoader.Exists(fullPath))
+
+        if (!_musicStreams.TryGetValue(fullPath, out AudioStream stream))
         {
-            AudioStream stream = GD.Load<AudioStream>(fullPath);
-            if (stream != null)
+            if (ResourceLoader.Exists(fullPath))
             {
-                if (stream is AudioStreamMP3 mp3)
+                stream = GD.Load<AudioStream>(fullPath);
+                if (stream != null)
                 {
-                    mp3.Loop = loop;
+                    _musicStreams[fullPath] = stream;
                 }
+            }
+        }
+
+        if (stream != null)
+        {
+            if (stream is AudioStreamMP3 mp3)
+            {
+                mp3.Loop = loop;
+            }
+            if (_musicPlayer.Stream != stream || !_musicPlayer.Playing)
+            {
                 _musicPlayer.Stream = stream;
                 _musicPlayer.Play();
             }
