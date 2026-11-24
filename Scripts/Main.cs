@@ -108,6 +108,7 @@ public partial class Main : Node2D
     private Vector2 _mousePos = new Vector2(-1000.0f, -1000.0f);
     private bool _isMouseDown;
     private int _pauseMenuIndex;
+    private readonly List<int> _connectedJoypads = new List<int>(4);
     private bool _prevJoyUp;
     private bool _prevJoyDown;
     private bool _prevJoyLeft;
@@ -149,7 +150,7 @@ public partial class Main : Node2D
     private string _cachedGoBestStr = "";
     private Vector2 _cachedGoBestSz;
     private int _cachedGoWallet = -1;
-    private string _cachedGoWalletStr = "WALLET: 0";
+    private string _cachedGoWalletStr = "0";
     private int _cachedGoFooterWings = -1;
     private int _cachedGoFooterCoins = -1;
     private string _cachedGoFooterHint = "";
@@ -187,10 +188,16 @@ public partial class Main : Node2D
 
     public override void _Ready()
     {
+        if (DisplayServer.GetName() != "headless")
+        {
+            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Fullscreen);
+        }
         DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Enabled);
         Engine.MaxFps = 0;
         Engine.PhysicsTicksPerSecond = 60;
         Engine.MaxPhysicsStepsPerFrame = 8;
+        Input.JoyConnectionChanged += OnJoyConnectionChanged;
+        RefreshConnectedJoypads();
 
         if (OS.IsDebugBuild())
         {
@@ -246,6 +253,41 @@ public partial class Main : Node2D
         _loadingTimer = 0.0f;
 
         GameLog.Info("Main", $"Initialized with Season: {_season}, Costume: {_session.EquippedCostumeId}, Quality: {_quality.CurrentTier}");
+    }
+
+    private void OnJoyConnectionChanged(long device, bool connected)
+    {
+        RefreshConnectedJoypads();
+        _inputRouter.RefreshJoypads();
+        GameLog.Info("Input", $"Joypad {device} {(connected ? "connected" : "disconnected")}");
+    }
+
+    private void RefreshConnectedJoypads()
+    {
+        _connectedJoypads.Clear();
+        Godot.Collections.Array<int> pads = Input.GetConnectedJoypads();
+        for (int i = 0; i < pads.Count; i++)
+        {
+            _connectedJoypads.Add(pads[i]);
+        }
+        if (_connectedJoypads.Count == 0)
+        {
+            _connectedJoypads.Add(0);
+        }
+    }
+
+    private static bool IsNintendoJoypad(int joyId)
+    {
+        string name = Input.GetJoyName(joyId);
+        if (string.IsNullOrEmpty(name))
+        {
+            return false;
+        }
+
+        return name.Contains("Nintendo", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Switch", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Joy-Con", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Pro Controller", StringComparison.OrdinalIgnoreCase);
     }
 
     private void LoadSaveData()
@@ -729,6 +771,10 @@ public partial class Main : Node2D
                     _inputRouter.Reset();
                     _assetMgr.PlayMusic("BabyMonkeyLoopable.mp3", true);
                 }
+                else if (_state == GameState.Store && keyEvent.Keycode == Key.Escape)
+                {
+                    StartMenu();
+                }
                 else if (_state == GameState.GameOver && keyEvent.Keycode == Key.Escape)
                 {
                     StartMenu();
@@ -1063,16 +1109,69 @@ public partial class Main : Node2D
 
     private void PollGamepadMenuNavigation()
     {
-        bool joyUp = Input.IsJoyButtonPressed(0, JoyButton.DpadUp);
-        bool joyDown = Input.IsJoyButtonPressed(0, JoyButton.DpadDown);
-        bool joyLeft = Input.IsJoyButtonPressed(0, JoyButton.DpadLeft);
-        bool joyRight = Input.IsJoyButtonPressed(0, JoyButton.DpadRight);
-        bool joyLb = Input.IsJoyButtonPressed(0, JoyButton.LeftShoulder);
-        bool joyRb = Input.IsJoyButtonPressed(0, JoyButton.RightShoulder);
-        bool joyStore = Input.IsJoyButtonPressed(0, JoyButton.Y);
-        bool joyConfirm = Input.IsJoyButtonPressed(0, _inputConfig.JumpJoyButton);
-        bool joyCancel = Input.IsJoyButtonPressed(0, _inputConfig.PigJoyButton);
-        bool joyStart = Input.IsJoyButtonPressed(0, _inputConfig.PauseJoyButton);
+        bool joyUp = false;
+        bool joyDown = false;
+        bool joyLeft = false;
+        bool joyRight = false;
+        bool joyLb = false;
+        bool joyRb = false;
+        bool joyStore = false;
+        bool joyConfirm = false;
+        bool joyCancel = false;
+        bool joyStart = false;
+
+        for (int i = 0; i < _connectedJoypads.Count; i++)
+        {
+            int joyId = _connectedJoypads[i];
+            float lx = Input.GetJoyAxis(joyId, JoyAxis.LeftX);
+            float ly = Input.GetJoyAxis(joyId, JoyAxis.LeftY);
+
+            if (Input.IsJoyButtonPressed(joyId, JoyButton.DpadUp) || ly < -0.6f)
+            {
+                joyUp = true;
+            }
+            if (Input.IsJoyButtonPressed(joyId, JoyButton.DpadDown) || ly > 0.6f)
+            {
+                joyDown = true;
+            }
+            if (Input.IsJoyButtonPressed(joyId, JoyButton.DpadLeft) || lx < -0.6f)
+            {
+                joyLeft = true;
+            }
+            if (Input.IsJoyButtonPressed(joyId, JoyButton.DpadRight) || lx > 0.6f)
+            {
+                joyRight = true;
+            }
+            if (Input.IsJoyButtonPressed(joyId, JoyButton.LeftShoulder))
+            {
+                joyLb = true;
+            }
+            if (Input.IsJoyButtonPressed(joyId, JoyButton.RightShoulder))
+            {
+                joyRb = true;
+            }
+            if (Input.IsJoyButtonPressed(joyId, JoyButton.Y))
+            {
+                joyStore = true;
+            }
+            if (Input.IsJoyButtonPressed(joyId, _inputConfig.PauseJoyButton))
+            {
+                joyStart = true;
+            }
+
+            bool isNintendo = IsNintendoJoypad(joyId);
+            JoyButton confirmBtn = isNintendo ? JoyButton.B : _inputConfig.JumpJoyButton;
+            JoyButton cancelBtn = isNintendo ? JoyButton.A : _inputConfig.PigJoyButton;
+
+            if (Input.IsJoyButtonPressed(joyId, confirmBtn))
+            {
+                joyConfirm = true;
+            }
+            if (Input.IsJoyButtonPressed(joyId, cancelBtn) || Input.IsJoyButtonPressed(joyId, JoyButton.Back))
+            {
+                joyCancel = true;
+            }
+        }
 
         bool upJust = joyUp && !_prevJoyUp;
         bool downJust = joyDown && !_prevJoyDown;
@@ -1714,13 +1813,14 @@ public partial class Main : Node2D
                 canvas.DrawTextureRect(playSpr, drawPlayRect, false, playHov ? new Color(1.08f, 1.08f, 1.08f) : Colors.White);
             }
 
-            float storeSz = 116.0f * uiScale;
-            float storeX = _playBtnRect.End.X + 44.0f * uiScale;
-            float storeY = playY + (playH - storeSz) * 0.5f;
-            _storeBtnRect = new Rect2(storeX, storeY, storeSz, storeSz);
+            float storeW = 148.0f * uiScale;
+            float storeH = 150.0f * uiScale;
+            float storeX = _playBtnRect.End.X + 36.0f * uiScale;
+            float storeY = playY + (playH - storeH) * 0.5f;
+            _storeBtnRect = new Rect2(storeX, storeY, storeW, storeH);
             bool storeHov = _storeBtnRect.HasPoint(_mousePos);
             Rect2 drawStoreRect = storeHov
-                ? new Rect2(_storeBtnRect.Position - new Vector2(4.0f, 4.0f) * uiScale, _storeBtnRect.Size + new Vector2(8.0f, 8.0f) * uiScale)
+                ? new Rect2(_storeBtnRect.Position - new Vector2(5.0f, 5.0f) * uiScale, _storeBtnRect.Size + new Vector2(10.0f, 10.0f) * uiScale)
                 : _storeBtnRect;
 
             Texture2D storeSpr = _assetMgr.GetTexture("store_btn.png", "menus/ui_sprite_sheet.kss");
@@ -1860,6 +1960,13 @@ public partial class Main : Node2D
                 bool rHov = _replayBtnRect.HasPoint(_mousePos);
                 canvas.DrawTextureRect(repSpr, _replayBtnRect, false, rHov ? new Color(1.1f, 1.1f, 1.1f) : Colors.White);
             }
+
+            Texture2D goCoinIcon = _assetMgr.GetTexture("coin_sm.png", StoreCatalog.StoreSheet);
+            if (goCoinIcon != null)
+            {
+                float iconSz = 42.0f * uiScale;
+                canvas.DrawTextureRect(goCoinIcon, new Rect2(safe.Position.X, safe.Position.Y + 8.0f * uiScale, iconSz, iconSz), false);
+            }
         }
     }
 
@@ -1871,8 +1978,11 @@ public partial class Main : Node2D
         Rect2 safe = _currentSafeRect;
 
         Font hvdBig = _assetMgr.GetFont("hvd_44");
-        Font hvdMed = _assetMgr.GetFont("hvd_44") ?? _assetMgr.GetFont("hvd_22");
-        Font crispUiFont = ThemeDB.FallbackFont;
+        Font hvdMed = _assetMgr.GetFont("hvd_25") ?? hvdBig;
+        Font hvdSmall = _assetMgr.GetFont("hvd_20") ?? hvdMed;
+        Font hvdWhite = _assetMgr.GetFont("hvd_20_wht") ?? hvdMed;
+        Font tektonFont = _assetMgr.GetFont("tekton_17") ?? hvdWhite;
+        Font debugFont = ThemeDB.FallbackFont;
 
         if (_state == GameState.Loading)
         {
@@ -1906,14 +2016,14 @@ public partial class Main : Node2D
             Vector2 t1Sz = hvdBig.GetStringSize(title, HorizontalAlignment.Left, -1.0f, titleSz);
             float titleY = safe.Position.Y + 84.0f * uiScale;
             canvas.DrawString(hvdBig, new Vector2(cx - t1Sz.X * 0.5f + 3.0f * uiScale, titleY + 3.0f * uiScale), title, HorizontalAlignment.Left, -1.0f, titleSz, new Color(0.0f, 0.0f, 0.0f, 0.55f));
-            canvas.DrawString(hvdBig, new Vector2(cx - t1Sz.X * 0.5f, titleY), title, HorizontalAlignment.Left, -1.0f, titleSz, Colors.Gold);
+            canvas.DrawString(hvdBig, new Vector2(cx - t1Sz.X * 0.5f, titleY), title, HorizontalAlignment.Left, -1.0f, titleSz, Colors.White);
 
             int subSz = Mathf.Max(16, Mathf.RoundToInt(40.0f * uiScale));
             string sub = "Riding Backwards On A Pig";
-            Vector2 t2Sz = hvdMed.GetStringSize(sub, HorizontalAlignment.Left, -1.0f, subSz);
+            Vector2 t2Sz = hvdBig.GetStringSize(sub, HorizontalAlignment.Left, -1.0f, subSz);
             float subY = titleY + 62.0f * uiScale;
-            canvas.DrawString(hvdMed, new Vector2(cx - t2Sz.X * 0.5f + 2.0f * uiScale, subY + 2.0f * uiScale), sub, HorizontalAlignment.Left, -1.0f, subSz, new Color(0.0f, 0.0f, 0.0f, 0.55f));
-            canvas.DrawString(hvdMed, new Vector2(cx - t2Sz.X * 0.5f, subY), sub, HorizontalAlignment.Left, -1.0f, subSz, Colors.White);
+            canvas.DrawString(hvdBig, new Vector2(cx - t2Sz.X * 0.5f + 2.0f * uiScale, subY + 2.0f * uiScale), sub, HorizontalAlignment.Left, -1.0f, subSz, new Color(0.0f, 0.0f, 0.0f, 0.55f));
+            canvas.DrawString(hvdBig, new Vector2(cx - t2Sz.X * 0.5f, subY), sub, HorizontalAlignment.Left, -1.0f, subSz, Colors.White);
 
             if (_session.HighScore > 0)
             {
@@ -1925,7 +2035,7 @@ public partial class Main : Node2D
                     _cachedHighScoreStr = $"BEST SCORE: {_cachedHighScore}";
                     _cachedHighScoreSz = hvdMed.GetStringSize(_cachedHighScoreStr, HorizontalAlignment.Left, -1.0f, hsFontSz);
                 }
-                canvas.DrawString(hvdMed, new Vector2(safe.End.X - _cachedHighScoreSz.X, safe.Position.Y + 36.0f * uiScale), _cachedHighScoreStr, HorizontalAlignment.Left, -1.0f, hsFontSz, Colors.Yellow);
+                canvas.DrawString(hvdMed, new Vector2(safe.End.X - _cachedHighScoreSz.X, safe.Position.Y + 36.0f * uiScale), _cachedHighScoreStr, HorizontalAlignment.Left, -1.0f, hsFontSz, Colors.White);
             }
 
             if (_session.TotalCoins != _cachedMenuCoins)
@@ -1940,12 +2050,12 @@ public partial class Main : Node2D
             }
 
             int menuStatSz = Mathf.Max(14, Mathf.RoundToInt(30.0f * uiScale));
-            canvas.DrawString(hvdMed, new Vector2(safe.Position.X + 56.0f * uiScale, safe.Position.Y + 38.0f * uiScale), _cachedMenuCoinsStr, HorizontalAlignment.Left, -1.0f, menuStatSz, Colors.Gold);
+            canvas.DrawString(hvdMed, new Vector2(safe.Position.X + 56.0f * uiScale, safe.Position.Y + 38.0f * uiScale), _cachedMenuCoinsStr, HorizontalAlignment.Left, -1.0f, menuStatSz, Colors.White);
             canvas.DrawString(hvdMed, new Vector2(safe.Position.X + 56.0f * uiScale, safe.Position.Y + 88.0f * uiScale), _cachedMenuWingsStr, HorizontalAlignment.Left, -1.0f, menuStatSz, Colors.White);
 
-            int storeLblSz = Mathf.Max(14, Mathf.RoundToInt(24.0f * uiScale));
+            int storeLblSz = Mathf.Max(14, Mathf.RoundToInt(28.0f * uiScale));
             Vector2 stSz = hvdMed.GetStringSize("STORE", HorizontalAlignment.Left, -1.0f, storeLblSz);
-            canvas.DrawString(hvdMed, new Vector2(_storeBtnRect.Position.X + (_storeBtnRect.Size.X - stSz.X) * 0.5f, _storeBtnRect.End.Y + 28.0f * uiScale), "STORE", HorizontalAlignment.Left, -1.0f, storeLblSz, Colors.Gold);
+            canvas.DrawString(hvdMed, new Vector2(_storeBtnRect.Position.X + (_storeBtnRect.Size.X - stSz.X) * 0.5f, _storeBtnRect.End.Y + 30.0f * uiScale), "STORE", HorizontalAlignment.Left, -1.0f, storeLblSz, Colors.White);
 
             float btnW = 420.0f * uiScale;
             float btnH = 56.0f * uiScale;
@@ -1998,41 +2108,41 @@ public partial class Main : Node2D
             canvas.DrawRect(_keybindBtnRect, btnBorder, false, 3.0f * uiScale);
 
             int bindFontSz = Mathf.Max(14, Mathf.RoundToInt(24.0f * uiScale));
-            Vector2 bSz = crispUiFont.GetStringSize(_cachedBindText, HorizontalAlignment.Left, -1.0f, bindFontSz);
-            canvas.DrawString(crispUiFont, new Vector2(_keybindBtnRect.Position.X + (_keybindBtnRect.Size.X - bSz.X) * 0.5f, _keybindBtnRect.Position.Y + (_keybindBtnRect.Size.Y + bSz.Y * 0.65f) * 0.5f), _cachedBindText, HorizontalAlignment.Left, -1.0f, bindFontSz, textCol);
+            Vector2 bSz = hvdWhite.GetStringSize(_cachedBindText, HorizontalAlignment.Left, -1.0f, bindFontSz);
+            canvas.DrawString(hvdWhite, new Vector2(_keybindBtnRect.Position.X + (_keybindBtnRect.Size.X - bSz.X) * 0.5f, _keybindBtnRect.Position.Y + (_keybindBtnRect.Size.Y + bSz.Y * 0.65f) * 0.5f), _cachedBindText, HorizontalAlignment.Left, -1.0f, bindFontSz, textCol);
 
             if (primaryKey != _cachedHintKey || string.IsNullOrEmpty(_cachedHintText))
             {
                 _cachedHintKey = primaryKey;
-                _cachedHintText = $"[A]/[Left]: Monkey   |   [D]/[Right]: Pig   |   [{_inputConfig.GetPrimaryJumpKeyName()}]/Click: Smart Jump   |   [S] Store   |   [K] Remap   |   [R] Reset   |   [F11] Fullscreen";
+                _cachedHintText = $"[A]/[Left]: Monkey   |   [D]/[Right]: Pig   |   [{_inputConfig.GetPrimaryJumpKeyName()}]/Click: Smart Jump   |   [S] Store   |   [K] Remap   |   [R] Reset   |   [F11] Window";
             }
 
-            int hintFontSz = Mathf.Max(12, Mathf.RoundToInt(22.0f * uiScale));
-            Vector2 hSz = crispUiFont.GetStringSize(_cachedHintText, HorizontalAlignment.Left, -1.0f, hintFontSz);
-            canvas.DrawString(crispUiFont, new Vector2(cx - hSz.X * 0.5f + 1.5f * uiScale, hintY + 1.5f * uiScale), _cachedHintText, HorizontalAlignment.Left, -1.0f, hintFontSz, new Color(0.0f, 0.0f, 0.0f, 0.75f));
-            canvas.DrawString(crispUiFont, new Vector2(cx - hSz.X * 0.5f, hintY), _cachedHintText, HorizontalAlignment.Left, -1.0f, hintFontSz, Colors.White);
+            int hintFontSz = Mathf.Max(14, Mathf.RoundToInt(24.0f * uiScale));
+            Vector2 hSz = tektonFont.GetStringSize(_cachedHintText, HorizontalAlignment.Left, -1.0f, hintFontSz);
+            canvas.DrawString(tektonFont, new Vector2(cx - hSz.X * 0.5f + 1.5f * uiScale, hintY + 1.5f * uiScale), _cachedHintText, HorizontalAlignment.Left, -1.0f, hintFontSz, new Color(0.0f, 0.0f, 0.0f, 0.75f));
+            canvas.DrawString(tektonFont, new Vector2(cx - hSz.X * 0.5f, hintY), _cachedHintText, HorizontalAlignment.Left, -1.0f, hintFontSz, Colors.White);
         }
         else if (_state == GameState.Store)
         {
-            DrawStoreText(canvas, vpW, vpH, uiScale, safe, hvdBig, hvdMed, crispUiFont);
+            DrawStoreText(canvas, vpW, vpH, uiScale, safe, hvdBig, hvdMed, hvdWhite, tektonFont);
         }
         else if (_state == GameState.Playing || _state == GameState.Paused)
         {
-            DrawHudText(canvas, safe, uiScale, hvdBig, crispUiFont);
+            DrawHudText(canvas, safe, uiScale, hvdBig, hvdSmall);
             if (_state == GameState.Paused)
             {
-                DrawPausedText(canvas, vpW, vpH, uiScale, hvdBig, hvdMed);
+                DrawPausedText(canvas, vpW, vpH, uiScale, hvdBig, hvdBig);
             }
         }
         else if (_state == GameState.GameOver)
         {
-            DrawGameOverText(canvas, vpW, vpH, uiScale, safe, hvdMed, crispUiFont);
+            DrawGameOverText(canvas, vpW, vpH, uiScale, safe, hvdMed, hvdSmall, tektonFont);
         }
 
-        _debugOverlay.Draw(canvas, _telemetry, _auditor, _quality, _season, _platform, crispUiFont, _lastFrameDt, safe.Position.X, safe.End.Y - 210.0f * uiScale, uiScale);
+        _debugOverlay.Draw(canvas, _telemetry, _auditor, _quality, _season, _platform, debugFont, _lastFrameDt, safe.Position.X, safe.End.Y - 210.0f * uiScale, uiScale);
     }
 
-    private void DrawHudText(CanvasItem canvas, Rect2 safe, float uiScale, Font hvdBig, Font crispUiFont)
+    private void DrawHudText(CanvasItem canvas, Rect2 safe, float uiScale, Font hvdBig, Font hvdSmall)
     {
         float pauseSz = 84.0f * uiScale;
         float coinSz = 72.0f * uiScale;
@@ -2080,8 +2190,8 @@ public partial class Main : Node2D
             canvas.DrawRect(new Rect2(barX, barY, barMaxW, barH), Colors.White, false, 2.5f * uiScale);
 
             int boostFontSz = Mathf.Max(14, Mathf.RoundToInt(26.0f * uiScale));
-            Vector2 bSz = crispUiFont.GetStringSize("BOOST!", HorizontalAlignment.Left, -1.0f, boostFontSz);
-            canvas.DrawString(crispUiFont, new Vector2(safe.Position.X + (safe.Size.X - bSz.X) * 0.5f, barY + barH + 28.0f * uiScale), "BOOST!", HorizontalAlignment.Left, -1.0f, boostFontSz, Colors.Yellow);
+            Vector2 bSz = hvdSmall.GetStringSize("BOOST!", HorizontalAlignment.Left, -1.0f, boostFontSz);
+            canvas.DrawString(hvdSmall, new Vector2(safe.Position.X + (safe.Size.X - bSz.X) * 0.5f, barY + barH + 28.0f * uiScale), "BOOST!", HorizontalAlignment.Left, -1.0f, boostFontSz, Colors.White);
         }
     }
 
@@ -2122,7 +2232,7 @@ public partial class Main : Node2D
         canvas.DrawString(font, new Vector2(rect.Position.X + (rect.Size.X - sz.X) * 0.5f, rect.Position.Y + (rect.Size.Y + sz.Y * 0.55f) * 0.5f), label, HorizontalAlignment.Left, -1.0f, fontSize, highlighted ? Colors.Yellow : Colors.White);
     }
 
-    private void DrawGameOverText(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe, Font hvdMed, Font crispUiFont)
+    private void DrawGameOverText(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe, Font hvdMed, Font hvdSmall, Font tektonFont)
     {
         float cx = vpW * 0.5f;
         float boardScale = Mathf.Min(vpW / 1920.0f, vpH / 1080.0f) * 2.85f;
@@ -2151,6 +2261,11 @@ public partial class Main : Node2D
             _cachedGoWings = _session.WingsCount;
             _cachedGoWingsStr = _cachedGoWings.ToString();
         }
+        if (_session.TotalCoins != _cachedGoWallet)
+        {
+            _cachedGoWallet = _session.TotalCoins;
+            _cachedGoWalletStr = _cachedGoWallet.ToString();
+        }
 
         int scoreFontSz = Mathf.Max(16, Mathf.RoundToInt(22.0f * boardScale));
         int statFontSz = Mathf.Max(14, Mathf.RoundToInt(20.0f * boardScale));
@@ -2161,19 +2276,8 @@ public partial class Main : Node2D
         canvas.DrawString(hvdMed, new Vector2(boardX + 135.0f * boardScale, boardY + 175.0f * boardScale), _cachedGoStreakStr, HorizontalAlignment.Left, -1.0f, statFontSz, Colors.White);
         canvas.DrawString(hvdMed, new Vector2(boardX + 312.0f * boardScale, boardY + 168.0f * boardScale), _cachedGoWingsStr, HorizontalAlignment.Left, -1.0f, statFontSz, Colors.White);
 
-        if (_session.TotalCoins != _cachedGoWallet)
-        {
-            _cachedGoWallet = _session.TotalCoins;
-            _cachedGoWalletStr = $"WALLET: {_cachedGoWallet}";
-        }
-
-        int hintSz = Mathf.Max(12, Mathf.RoundToInt(13.0f * boardScale));
-        string wingCostHint = _session.WingsCount > 0 ? "USE WING" : "50 BUCKS";
-        Color wingHintColor = _session.WingsCount > 0
-            ? Colors.LimeGreen
-            : (_session.TotalCoins >= StoreCatalog.AngelWingsPrice ? Colors.Gold : Colors.OrangeRed);
-        canvas.DrawString(crispUiFont, new Vector2(boardX + 352.0f * boardScale, boardY + 204.0f * boardScale), wingCostHint, HorizontalAlignment.Left, -1.0f, hintSz, wingHintColor);
-        canvas.DrawString(crispUiFont, new Vector2(boardX + 248.0f * boardScale, boardY + 204.0f * boardScale), _cachedGoWalletStr, HorizontalAlignment.Left, -1.0f, hintSz, Colors.Gold);
+        int walletStatSz = Mathf.Max(14, Mathf.RoundToInt(30.0f * uiScale));
+        canvas.DrawString(hvdMed, new Vector2(safe.Position.X + 56.0f * uiScale, safe.Position.Y + 38.0f * uiScale), _cachedGoWalletStr, HorizontalAlignment.Left, -1.0f, walletStatSz, Colors.White);
 
         if (_session.WingsCount != _cachedGoFooterWings || _session.TotalCoins != _cachedGoFooterCoins || string.IsNullOrEmpty(_cachedGoFooterHint))
         {
@@ -2185,7 +2289,7 @@ public partial class Main : Node2D
 
         int footerFontSz = Mathf.Max(14, Mathf.RoundToInt(24.0f * uiScale));
         float footerY = Mathf.Min(safe.End.Y - 10.0f * uiScale, boardY + 322.0f * boardScale);
-        Vector2 krSz = crispUiFont.GetStringSize(_cachedGoFooterHint, HorizontalAlignment.Left, -1.0f, footerFontSz);
+        Vector2 krSz = tektonFont.GetStringSize(_cachedGoFooterHint, HorizontalAlignment.Left, -1.0f, footerFontSz);
 
         if (_session.HighScore > 0)
         {
@@ -2194,26 +2298,28 @@ public partial class Main : Node2D
                 _cachedGoBest = _session.HighScore;
                 _cachedGoBestFontSz = footerFontSz;
                 _cachedGoBestStr = $"   |   BEST: {_cachedGoBest}";
-                _cachedGoBestSz = crispUiFont.GetStringSize(_cachedGoBestStr, HorizontalAlignment.Left, -1.0f, footerFontSz);
+                _cachedGoBestSz = hvdSmall.GetStringSize(_cachedGoBestStr, HorizontalAlignment.Left, -1.0f, footerFontSz);
             }
             float totalW = krSz.X + _cachedGoBestSz.X;
             float startX = cx - totalW * 0.5f;
-            canvas.DrawString(crispUiFont, new Vector2(startX, footerY), _cachedGoFooterHint, HorizontalAlignment.Left, -1.0f, footerFontSz, Colors.White);
-            canvas.DrawString(crispUiFont, new Vector2(startX + krSz.X, footerY), _cachedGoBestStr, HorizontalAlignment.Left, -1.0f, footerFontSz, Colors.Gold);
+            canvas.DrawString(tektonFont, new Vector2(startX + 1.5f * uiScale, footerY + 1.5f * uiScale), _cachedGoFooterHint, HorizontalAlignment.Left, -1.0f, footerFontSz, new Color(0.0f, 0.0f, 0.0f, 0.75f));
+            canvas.DrawString(tektonFont, new Vector2(startX, footerY), _cachedGoFooterHint, HorizontalAlignment.Left, -1.0f, footerFontSz, Colors.White);
+            canvas.DrawString(hvdSmall, new Vector2(startX + krSz.X, footerY), _cachedGoBestStr, HorizontalAlignment.Left, -1.0f, footerFontSz, Colors.White);
         }
         else
         {
-            canvas.DrawString(crispUiFont, new Vector2(cx - krSz.X * 0.5f, footerY), _cachedGoFooterHint, HorizontalAlignment.Left, -1.0f, footerFontSz, Colors.White);
+            canvas.DrawString(tektonFont, new Vector2(cx - krSz.X * 0.5f + 1.5f * uiScale, footerY + 1.5f * uiScale), _cachedGoFooterHint, HorizontalAlignment.Left, -1.0f, footerFontSz, new Color(0.0f, 0.0f, 0.0f, 0.75f));
+            canvas.DrawString(tektonFont, new Vector2(cx - krSz.X * 0.5f, footerY), _cachedGoFooterHint, HorizontalAlignment.Left, -1.0f, footerFontSz, Colors.White);
         }
     }
 
     private void ComputeStorePanelLayout(float vpW, float vpH, float uiScale, Rect2 safe, out float storeScale, out float panelX, out float panelY, out float panelW, out float panelH)
     {
-        storeScale = Mathf.Min(vpW / 1920.0f, vpH / 1080.0f) * 3.4f;
+        storeScale = Mathf.Min(vpW / 1920.0f, vpH / 1080.0f) * 3.5f;
         panelW = 280.0f * storeScale;
         panelH = 221.0f * storeScale;
         panelX = (vpW - panelW) * 0.5f;
-        panelY = Mathf.Max(safe.Position.Y + 24.0f * uiScale, (vpH - panelH) * 0.5f - 12.0f * uiScale);
+        panelY = Mathf.Max(safe.Position.Y + 44.0f * uiScale, (vpH - panelH) * 0.5f + 6.0f * uiScale);
     }
 
     private void DrawStoreSprites(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe)
@@ -2228,14 +2334,14 @@ public partial class Main : Node2D
             canvas.DrawTextureRect(bgSpr, new Rect2(panelX, panelY, panelW, panelH), false);
         }
 
-        float tabY = panelY - 18.0f * storeScale;
-        float tabH = 24.0f * storeScale;
-        float pTabW = 72.0f * storeScale;
-        float cTabW = 72.0f * storeScale;
-        float mTabW = 26.0f * storeScale;
+        float tabY = panelY - 24.0f * storeScale;
+        float tabH = 26.0f * storeScale;
+        float pTabW = 78.0f * storeScale;
+        float cTabW = 78.0f * storeScale;
+        float mTabW = 28.0f * storeScale;
         float tabGap = 6.0f * storeScale;
 
-        _storePowerupsTabRect = new Rect2(panelX + 12.0f * storeScale, tabY, pTabW, tabH);
+        _storePowerupsTabRect = new Rect2(panelX + 10.0f * storeScale, tabY, pTabW, tabH);
         _storeCostumesTabRect = new Rect2(_storePowerupsTabRect.End.X + tabGap, tabY, cTabW, tabH);
         _storeCoinsTabRect = new Rect2(_storeCostumesTabRect.End.X + tabGap, tabY, mTabW, tabH);
 
@@ -2257,9 +2363,9 @@ public partial class Main : Node2D
             canvas.DrawTextureRect(mTabSpr, _storeCoinsTabRect, false, _storeCoinsTabRect.HasPoint(_mousePos) ? new Color(1.08f, 1.08f, 1.08f) : Colors.White);
         }
 
-        float exitW = 44.0f * storeScale;
-        float exitH = 19.0f * storeScale;
-        _storeExitBtnRect = new Rect2(panelX + panelW - exitW - 8.0f * storeScale, panelY + 8.0f * storeScale, exitW, exitH);
+        float exitW = 46.0f * storeScale;
+        float exitH = 20.0f * storeScale;
+        _storeExitBtnRect = new Rect2(panelX + panelW - exitW - 10.0f * storeScale, panelY + 10.0f * storeScale, exitW, exitH);
         Texture2D exitSpr = _assetMgr.GetTexture("exit_btn.png", StoreCatalog.StoreSheet);
         if (exitSpr != null)
         {
@@ -2269,25 +2375,25 @@ public partial class Main : Node2D
         Texture2D coinLg = _assetMgr.GetTexture("coin_lg.png", StoreCatalog.StoreSheet);
         if (coinLg != null)
         {
-            float cSz = 20.0f * storeScale;
-            canvas.DrawTextureRect(coinLg, new Rect2(panelX + 192.0f * storeScale, panelY + 32.0f * storeScale, cSz, cSz), false);
+            float cSz = 52.0f * uiScale;
+            canvas.DrawTextureRect(coinLg, new Rect2(safe.End.X - 240.0f * uiScale, safe.Position.Y + 10.0f * uiScale, cSz, cSz), false);
         }
 
         Texture2D wingIcon = _assetMgr.GetTexture("angel_wings_inventory_icon.png", StoreCatalog.StoreSheet);
         if (wingIcon != null)
         {
-            float wW = 22.0f * storeScale;
-            float wH = 19.0f * storeScale;
-            canvas.DrawTextureRect(wingIcon, new Rect2(panelX + 191.0f * storeScale, panelY + 56.0f * storeScale, wW, wH), false);
+            float wW = 56.0f * uiScale;
+            float wH = 48.0f * uiScale;
+            canvas.DrawTextureRect(wingIcon, new Rect2(safe.End.X - 242.0f * uiScale, safe.Position.Y + 72.0f * uiScale, wW, wH), false);
         }
 
         StoreItem[] items = StoreCatalog.GetItems(_storeTab);
         bool hasMultiple = items.Length > 1;
-        float arrowW = 24.0f * storeScale;
-        float arrowH = 38.0f * storeScale;
+        float arrowW = 28.0f * storeScale;
+        float arrowH = 44.0f * storeScale;
         float arrowY = panelY + (panelH - arrowH) * 0.5f;
-        _storeLeftBtnRect = new Rect2(panelX - arrowW - 10.0f * storeScale, arrowY, arrowW, arrowH);
-        _storeRightBtnRect = new Rect2(panelX + panelW + 10.0f * storeScale, arrowY, arrowW, arrowH);
+        _storeLeftBtnRect = new Rect2(panelX - arrowW - 14.0f * storeScale, arrowY, arrowW, arrowH);
+        _storeRightBtnRect = new Rect2(panelX + panelW + 14.0f * storeScale, arrowY, arrowW, arrowH);
 
         Texture2D leftSpr = _assetMgr.GetTexture("arrow_left.png", StoreCatalog.StoreSheet);
         if (leftSpr != null)
@@ -2313,12 +2419,12 @@ public partial class Main : Node2D
         if (itemSpr != null)
         {
             Vector2 rawSz = itemSpr.GetSize();
-            float maxW = 132.0f * storeScale;
-            float maxH = 92.0f * storeScale;
+            float maxW = 136.0f * storeScale;
+            float maxH = 78.0f * storeScale;
             float fit = Mathf.Min(maxW / Mathf.Max(1.0f, rawSz.X), maxH / Mathf.Max(1.0f, rawSz.Y));
-            fit = Mathf.Min(fit, storeScale * 0.85f);
+            fit = Mathf.Min(fit, storeScale * 0.82f);
             Vector2 drawSz = rawSz * fit;
-            Vector2 drawPos = new Vector2(panelX + (panelW - drawSz.X) * 0.5f, panelY + 96.0f * storeScale - drawSz.Y * 0.5f);
+            Vector2 drawPos = new Vector2(panelX + (panelW - drawSz.X) * 0.5f, panelY + 102.0f * storeScale - drawSz.Y * 0.5f);
             canvas.DrawTextureRect(itemSpr, new Rect2(drawPos, drawSz), false);
 
             if (item.IsNew)
@@ -2327,7 +2433,7 @@ public partial class Main : Node2D
                 if (newSpr != null)
                 {
                     Vector2 nSz = newSpr.GetSize() * (storeScale * 0.75f);
-                    canvas.DrawTextureRect(newSpr, new Rect2(drawPos.X + drawSz.X - nSz.X * 0.4f, drawPos.Y - nSz.Y * 0.3f, nSz.X, nSz.Y), false);
+                    canvas.DrawTextureRect(newSpr, new Rect2(drawPos.X + drawSz.X - nSz.X * 0.35f, drawPos.Y - nSz.Y * 0.25f, nSz.X, nSz.Y), false);
                 }
             }
 
@@ -2336,8 +2442,8 @@ public partial class Main : Node2D
                 Texture2D stampSpr = _assetMgr.GetTexture("equipped_stamp.png", StoreCatalog.StoreSheet);
                 if (stampSpr != null)
                 {
-                    Vector2 sSz = stampSpr.GetSize() * (storeScale * 0.55f);
-                    Vector2 sPos = new Vector2(panelX + (panelW - sSz.X) * 0.5f, panelY + 96.0f * storeScale - sSz.Y * 0.5f);
+                    Vector2 sSz = stampSpr.GetSize() * (storeScale * 0.52f);
+                    Vector2 sPos = new Vector2(panelX + (panelW - sSz.X) * 0.5f, panelY + 102.0f * storeScale - sSz.Y * 0.5f);
                     canvas.DrawTextureRect(stampSpr, new Rect2(sPos, sSz), false);
                 }
             }
@@ -2354,9 +2460,9 @@ public partial class Main : Node2D
             _ => item.ActionButtonFrame
         };
 
-        float actW = 74.0f * storeScale;
+        float actW = 76.0f * storeScale;
         float actH = 32.0f * storeScale;
-        _storeActionBtnRect = new Rect2(panelX + panelW - actW - 22.0f * storeScale, panelY + panelH - actH - 16.0f * storeScale, actW, actH);
+        _storeActionBtnRect = new Rect2(panelX + panelW - actW - 22.0f * storeScale, panelY + panelH - actH - 14.0f * storeScale, actW, actH);
         Texture2D actSpr = _assetMgr.GetTexture(actionFrame, StoreCatalog.StoreSheet);
         if (actSpr != null)
         {
@@ -2372,12 +2478,12 @@ public partial class Main : Node2D
             if (coinSm != null)
             {
                 float smSz = 18.0f * storeScale;
-                canvas.DrawTextureRect(coinSm, new Rect2(panelX + 24.0f * storeScale, panelY + panelH - 40.0f * storeScale, smSz, smSz), false);
+                canvas.DrawTextureRect(coinSm, new Rect2(panelX + 24.0f * storeScale, panelY + panelH - 39.0f * storeScale, smSz, smSz), false);
             }
         }
     }
 
-    private void DrawStoreText(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe, Font hvdBig, Font hvdMed, Font crispUiFont)
+    private void DrawStoreText(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe, Font hvdBig, Font hvdMed, Font hvdWhite, Font tektonFont)
     {
         ComputeStorePanelLayout(vpW, vpH, uiScale, safe, out float storeScale, out float panelX, out float panelY, out float panelW, out float panelH);
 
@@ -2392,9 +2498,9 @@ public partial class Main : Node2D
             _cachedStoreWingsStr = _cachedStoreWings.ToString();
         }
 
-        int walletFontSz = Mathf.Max(14, Mathf.RoundToInt(14.0f * storeScale));
-        canvas.DrawString(hvdMed, new Vector2(panelX + 218.0f * storeScale, panelY + 47.0f * storeScale), _cachedStoreCoinsStr, HorizontalAlignment.Left, -1.0f, walletFontSz, Colors.Gold);
-        canvas.DrawString(hvdMed, new Vector2(panelX + 218.0f * storeScale, panelY + 71.0f * storeScale), _cachedStoreWingsStr, HorizontalAlignment.Left, -1.0f, walletFontSz, Colors.White);
+        int walletFontSz = Mathf.Max(16, Mathf.RoundToInt(36.0f * uiScale));
+        canvas.DrawString(hvdMed, new Vector2(safe.End.X - 174.0f * uiScale, safe.Position.Y + 48.0f * uiScale), _cachedStoreCoinsStr, HorizontalAlignment.Left, -1.0f, walletFontSz, Colors.White);
+        canvas.DrawString(hvdMed, new Vector2(safe.End.X - 174.0f * uiScale, safe.Position.Y + 108.0f * uiScale), _cachedStoreWingsStr, HorizontalAlignment.Left, -1.0f, walletFontSz, Colors.White);
 
         StoreItem[] items = StoreCatalog.GetItems(_storeTab);
         int wrappedIdx = StoreCatalog.WrapIndex(_storeTab, _storeItemIndex);
@@ -2405,8 +2511,8 @@ public partial class Main : Node2D
             _cachedStoreIndexStr = $"{wrappedIdx + 1} / {items.Length}";
         }
 
-        int idxFontSz = Mathf.Max(12, Mathf.RoundToInt(11.0f * storeScale));
-        canvas.DrawString(crispUiFont, new Vector2(panelX + 20.0f * storeScale, panelY + 26.0f * storeScale), _cachedStoreIndexStr, HorizontalAlignment.Left, -1.0f, idxFontSz, Colors.LightGray);
+        int idxFontSz = Mathf.Max(12, Mathf.RoundToInt(12.0f * storeScale));
+        canvas.DrawString(hvdWhite, new Vector2(panelX + 18.0f * storeScale, panelY + 26.0f * storeScale), _cachedStoreIndexStr, HorizontalAlignment.Left, -1.0f, idxFontSz, Colors.White);
 
         StoreItem item = StoreCatalog.GetItem(_storeTab, wrappedIdx);
         if (item == null)
@@ -2415,13 +2521,14 @@ public partial class Main : Node2D
         }
 
         float centerX = panelX + panelW * 0.5f;
-        int titleFontSz = Mathf.Max(18, Mathf.RoundToInt(18.0f * storeScale));
+        int titleFontSz = Mathf.Max(16, Mathf.RoundToInt(15.0f * storeScale));
         Vector2 titleSz = hvdBig.GetStringSize(item.Title, HorizontalAlignment.Left, -1.0f, titleFontSz);
-        canvas.DrawString(hvdBig, new Vector2(centerX - titleSz.X * 0.5f, panelY + 42.0f * storeScale), item.Title, HorizontalAlignment.Left, -1.0f, titleFontSz, Colors.Gold);
+        canvas.DrawString(hvdBig, new Vector2(centerX - titleSz.X * 0.5f, panelY + 52.0f * storeScale), item.Title, HorizontalAlignment.Left, -1.0f, titleFontSz, Colors.White);
 
-        int descFontSz = Mathf.Max(13, Mathf.RoundToInt(11.0f * storeScale));
-        Vector2 descSz = crispUiFont.GetStringSize(item.Description, HorizontalAlignment.Left, -1.0f, descFontSz);
-        canvas.DrawString(crispUiFont, new Vector2(centerX - descSz.X * 0.5f, panelY + 162.0f * storeScale), item.Description, HorizontalAlignment.Left, -1.0f, descFontSz, Colors.White);
+        int descFontSz = Mathf.Max(14, Mathf.RoundToInt(12.5f * storeScale));
+        Vector2 descSz = tektonFont.GetStringSize(item.Description, HorizontalAlignment.Left, -1.0f, descFontSz);
+        canvas.DrawString(tektonFont, new Vector2(centerX - descSz.X * 0.5f + 1.5f * uiScale, panelY + 160.0f * storeScale + 1.5f * uiScale), item.Description, HorizontalAlignment.Left, -1.0f, descFontSz, new Color(0.0f, 0.0f, 0.0f, 0.75f));
+        canvas.DrawString(tektonFont, new Vector2(centerX - descSz.X * 0.5f, panelY + 160.0f * storeScale), item.Description, HorizontalAlignment.Left, -1.0f, descFontSz, Colors.White);
 
         bool unlocked = item.Kind == StoreItemKind.Costume && _session.IsCostumeUnlocked(item.Id);
         bool equipped = item.Kind == StoreItemKind.Costume && _session.IsCostumeEquipped(item.Id);
@@ -2429,13 +2536,13 @@ public partial class Main : Node2D
         int priceFontSz = Mathf.Max(14, Mathf.RoundToInt(14.0f * storeScale));
         if (item.Kind == StoreItemKind.CoinPack)
         {
-            canvas.DrawString(hvdMed, new Vector2(panelX + 24.0f * storeScale, panelY + panelH - 24.0f * storeScale), "FREE PC PACK", HorizontalAlignment.Left, -1.0f, priceFontSz, Colors.LimeGreen);
+            canvas.DrawString(hvdMed, new Vector2(panelX + 24.0f * storeScale, panelY + panelH - 22.0f * storeScale), "FREE PACK", HorizontalAlignment.Left, -1.0f, priceFontSz, new Color(0.78f, 1.0f, 0.78f));
         }
         else if (unlocked)
         {
             string statusText = equipped ? "EQUIPPED" : "OWNED";
-            Color statusColor = equipped ? Colors.LimeGreen : Colors.Gold;
-            canvas.DrawString(hvdMed, new Vector2(panelX + 24.0f * storeScale, panelY + panelH - 24.0f * storeScale), statusText, HorizontalAlignment.Left, -1.0f, priceFontSz, statusColor);
+            Color statusColor = equipped ? new Color(0.78f, 1.0f, 0.78f) : Colors.White;
+            canvas.DrawString(hvdMed, new Vector2(panelX + 24.0f * storeScale, panelY + panelH - 22.0f * storeScale), statusText, HorizontalAlignment.Left, -1.0f, priceFontSz, statusColor);
         }
         else
         {
@@ -2444,23 +2551,23 @@ public partial class Main : Node2D
                 _cachedStorePrice = item.Price;
                 _cachedStorePriceStr = _cachedStorePrice.ToString();
             }
-            Color priceColor = _session.TotalCoins >= item.Price ? Colors.Gold : Colors.OrangeRed;
-            canvas.DrawString(hvdMed, new Vector2(panelX + 48.0f * storeScale, panelY + panelH - 24.0f * storeScale), _cachedStorePriceStr, HorizontalAlignment.Left, -1.0f, priceFontSz, priceColor);
+            Color priceColor = _session.TotalCoins >= item.Price ? Colors.White : new Color(1.0f, 0.55f, 0.45f);
+            canvas.DrawString(hvdMed, new Vector2(panelX + 48.0f * storeScale, panelY + panelH - 22.0f * storeScale), _cachedStorePriceStr, HorizontalAlignment.Left, -1.0f, priceFontSz, priceColor);
         }
 
         if (_storeFeedbackTimer > 0.0f && !string.IsNullOrEmpty(_storeFeedbackText))
         {
-            int fbFontSz = Mathf.Max(14, Mathf.RoundToInt(26.0f * uiScale));
-            Vector2 fbSz = crispUiFont.GetStringSize(_storeFeedbackText, HorizontalAlignment.Left, -1.0f, fbFontSz);
-            float fbY = Mathf.Max(safe.Position.Y + 28.0f * uiScale, panelY - 34.0f * storeScale);
-            canvas.DrawString(crispUiFont, new Vector2(centerX - fbSz.X * 0.5f, fbY), _storeFeedbackText, HorizontalAlignment.Left, -1.0f, fbFontSz, _storeFeedbackColor);
+            int fbFontSz = Mathf.Max(14, Mathf.RoundToInt(28.0f * uiScale));
+            Vector2 fbSz = hvdWhite.GetStringSize(_storeFeedbackText, HorizontalAlignment.Left, -1.0f, fbFontSz);
+            float fbY = Mathf.Min(safe.End.Y - 42.0f * uiScale, panelY + panelH + 32.0f * uiScale);
+            canvas.DrawString(hvdWhite, new Vector2(centerX - fbSz.X * 0.5f, fbY), _storeFeedbackText, HorizontalAlignment.Left, -1.0f, fbFontSz, _storeFeedbackColor);
         }
 
-        int footerFontSz = Mathf.Max(12, Mathf.RoundToInt(22.0f * uiScale));
-        float footerY = Mathf.Min(safe.End.Y - 10.0f * uiScale, panelY + panelH + 42.0f * uiScale);
+        int footerFontSz = Mathf.Max(14, Mathf.RoundToInt(24.0f * uiScale));
+        float footerY = safe.End.Y - 10.0f * uiScale;
         string storeHint = "[LEFT/RIGHT] Browse   |   [UP/DOWN] Tab   |   [SPACE] Buy/Equip   |   [ESC] Back";
-        Vector2 shSz = crispUiFont.GetStringSize(storeHint, HorizontalAlignment.Left, -1.0f, footerFontSz);
-        canvas.DrawString(crispUiFont, new Vector2(centerX - shSz.X * 0.5f + 1.5f * uiScale, footerY + 1.5f * uiScale), storeHint, HorizontalAlignment.Left, -1.0f, footerFontSz, new Color(0.0f, 0.0f, 0.0f, 0.75f));
-        canvas.DrawString(crispUiFont, new Vector2(centerX - shSz.X * 0.5f, footerY), storeHint, HorizontalAlignment.Left, -1.0f, footerFontSz, Colors.White);
+        Vector2 shSz = tektonFont.GetStringSize(storeHint, HorizontalAlignment.Left, -1.0f, footerFontSz);
+        canvas.DrawString(tektonFont, new Vector2(centerX - shSz.X * 0.5f + 1.5f * uiScale, footerY + 1.5f * uiScale), storeHint, HorizontalAlignment.Left, -1.0f, footerFontSz, new Color(0.0f, 0.0f, 0.0f, 0.75f));
+        canvas.DrawString(tektonFont, new Vector2(centerX - shSz.X * 0.5f, footerY), storeHint, HorizontalAlignment.Left, -1.0f, footerFontSz, Colors.White);
     }
 }
