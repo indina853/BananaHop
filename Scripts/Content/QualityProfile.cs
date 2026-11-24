@@ -45,15 +45,26 @@ public sealed class QualityProfile
         GameLog.Info("QualityProfile", $"Applied graphics tier: {tier}");
     }
 
-    public void AutoEvaluate(float avgFps)
+    private float _lowFpsDuration;
+
+    public void AutoEvaluate(float avgFps, float dt = 0.016f)
     {
-        if (avgFps < 28.0f && CurrentTier > GraphicsTier.Low)
+        if (avgFps > 0.1f && avgFps < 24.0f)
         {
-            ApplyTier(CurrentTier - 1);
+            _lowFpsDuration += dt;
+            if (_lowFpsDuration >= 2.5f && CurrentTier > GraphicsTier.Low)
+            {
+                _lowFpsDuration = 0.0f;
+                ApplyTier(CurrentTier - 1);
+            }
         }
-        else if (avgFps >= 58.0f && CurrentTier < GraphicsTier.High)
+        else
         {
-            ApplyTier(CurrentTier + 1);
+            _lowFpsDuration = 0.0f;
+            if (avgFps >= 55.0f && CurrentTier < GraphicsTier.High)
+            {
+                ApplyTier(CurrentTier + 1);
+            }
         }
     }
 }

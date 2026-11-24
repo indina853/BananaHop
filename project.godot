@@ -6,21 +6,32 @@ config/name="Baby Monkey Riding Backwards"
 run/main_scene="res://Main.tscn"
 config/features=PackedStringArray("4.7", "C#", "GL Compatibility")
 config/icon="res://app_icon.png"
+run/max_fps=0
 
 [display]
 
-window/size/viewport_width=480
-window/size/viewport_height=320
-window/size/mode="exclusive_fullscreen"
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+window/size/window_width_override=1280
+window/size/window_height_override=720
+window/size/resizable=true
+window/size/mode=0
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+window/stretch/scale_mode="fractional"
 window/vsync/vsync_mode=1
 
 [dotnet]
 
 project/assembly_name="BabyMonkey"
 
+[physics]
+
+common/physics_ticks_per_second=60
+common/max_physics_steps_per_frame=8
+
 [rendering]
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=3
