@@ -15,6 +15,14 @@ public enum GameState
     GameOver
 }
 
+public enum KeyCaptureState
+{
+    Idle,
+    AwaitingKey,
+    Confirmed,
+    Cancelled
+}
+
 public partial class Main : Node2D
 {
     private const float BaseGroundY = 240.0f;
@@ -29,7 +37,8 @@ public partial class Main : Node2D
     private readonly List<LevelItem> _queryResults = new List<LevelItem>(32);
     private readonly InputBindingConfig _inputConfig = new InputBindingConfig();
     private readonly InputRouter _inputRouter = new InputRouter();
-    private bool _isListeningForInput;
+    private KeyCaptureState _captureState = KeyCaptureState.Idle;
+    private float _captureFeedbackTimer = 0.0f;
     private Rect2 _keybindBtnRect;
 
     private IPlatformServices _platform;
@@ -144,7 +153,8 @@ public partial class Main : Node2D
     private void StartMenu()
     {
         _state = GameState.Menu;
-        _isListeningForInput = false;
+        _captureState = KeyCaptureState.Idle;
+        _captureFeedbackTimer = 0.0f;
         _inputRouter.Reset();
         _mouseInactiveTimer = 0.0f;
         if (Input.MouseMode != Input.MouseModeEnum.Visible)
@@ -157,7 +167,8 @@ public partial class Main : Node2D
     private void StartGame()
     {
         _state = GameState.Playing;
-        _isListeningForInput = false;
+        _captureState = KeyCaptureState.Idle;
+        _captureFeedbackTimer = 0.0f;
         _inputRouter.Reset();
         _score = 0;
         _streak = 0;
@@ -421,6 +432,15 @@ public partial class Main : Node2D
         _telemetry.RecordFrame(dt);
         _auditor.Update(dt);
         _quality.AutoEvaluate(_telemetry.CurrentFps);
+
+        if (_captureFeedbackTimer > 0.0f)
+        {
+            _captureFeedbackTimer -= dt;
+            if (_captureFeedbackTimer <= 0.0f)
+            {
+                _captureState = KeyCaptureState.Idle;
+            }
+        }
 
         if (_state == GameState.Playing)
         {
@@ -820,20 +840,46 @@ public partial class Main : Node2D
         }
 
         _keybindBtnRect = new Rect2(cx - 100.0f, 248.0f, 200.0f, 28.0f);
-        Color btnBg = _isListeningForInput ? new Color(0.35f, 0.22f, 0.1f) : new Color(0.18f, 0.12f, 0.08f);
-        Color btnBorder = _isListeningForInput ? Colors.Yellow : Colors.Gold;
+        Color btnBg;
+        Color btnBorder;
+        string bindText;
+        Color textCol;
+
+        switch (_captureState)
+        {
+            case KeyCaptureState.AwaitingKey:
+                btnBg = new Color(0.35f, 0.22f, 0.05f);
+                btnBorder = Colors.Yellow;
+                bindText = "PRESS ANY KEY...";
+                textCol = Colors.Yellow;
+                break;
+            case KeyCaptureState.Confirmed:
+                btnBg = new Color(0.08f, 0.28f, 0.10f);
+                btnBorder = Colors.LimeGreen;
+                bindText = $"SAVED: [{_inputConfig.GetPrimaryJumpKeyName()}]";
+                textCol = Colors.LimeGreen;
+                break;
+            case KeyCaptureState.Cancelled:
+                btnBg = new Color(0.32f, 0.10f, 0.10f);
+                btnBorder = Colors.IndianRed;
+                bindText = "CANCELLED";
+                textCol = Colors.LightPink;
+                break;
+            default:
+                btnBg = new Color(0.18f, 0.12f, 0.08f);
+                btnBorder = Colors.Gold;
+                bindText = $"JUMP KEY: [{_inputConfig.GetPrimaryJumpKeyName()}]";
+                textCol = Colors.White;
+                break;
+        }
+
         DrawRect(_keybindBtnRect, btnBg, true);
         DrawRect(_keybindBtnRect, btnBorder, false, 2.0f);
 
-        string bindText = _isListeningForInput
-            ? "PRESS ANY KEY..."
-            : $"JUMP KEY: [{_inputConfig.GetPrimaryJumpKeyName()}]";
-
         Vector2 bSz = tek.GetStringSize(bindText, HorizontalAlignment.Left, -1.0f, 17);
-        Color textCol = _isListeningForInput ? Colors.Yellow : Colors.White;
         DrawString(tek, new Vector2(_keybindBtnRect.Position.X + (_keybindBtnRect.Size.X - bSz.X) * 0.5f, _keybindBtnRect.Position.Y + 20.0f), bindText, HorizontalAlignment.Left, -1.0f, 17, textCol);
 
-        string hint = "[A] / [D]: Monkey / Pig Jumps   |   Click Button or [K] to Remap";
+        string hint = "[A]/[D]: Monkey/Pig   |   [K] Remap   |   [R] Reset Default";
         Vector2 hSz = tek.GetStringSize(hint, HorizontalAlignment.Left, -1.0f, 17);
         DrawString(tek, new Vector2(cx - hSz.X * 0.5f, 298.0f), hint, HorizontalAlignment.Left, -1.0f, 17, Colors.White);
     }

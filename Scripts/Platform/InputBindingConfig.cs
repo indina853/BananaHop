@@ -63,6 +63,14 @@ public sealed class InputBindingConfig
         }
     }
 
+    public void ResetToDefaults()
+    {
+        PrimaryJumpKey = Key.Space;
+        AlternateJumpKeys.Clear();
+        AlternateJumpKeys.Add(Key.Up);
+        AlternateJumpKeys.Add(Key.W);
+    }
+
     public void Load()
     {
         string targetPath = ProjectSettings.GlobalizePath(DefaultConfigPath);
