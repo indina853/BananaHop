@@ -111,6 +111,230 @@ public sealed class Hero
         "monkey_bounce_1.png", "monkey_bounce_2.png", "monkey_bounce_3.png", "monkey_bounce_4.png", "monkey_bounce_5.png"
     };
 
+    private static readonly string[] HalloweenPigRunFrames =
+    {
+        "franken_pig_run_1.png", "franken_pig_run_2.png", "franken_pig_run_3.png", "franken_pig_run_4.png", "franken_pig_run_5.png", "franken_pig_run_6.png", "franken_pig_run_7.png"
+    };
+
+    private static readonly string[] ChristmasPigRunFrames =
+    {
+        "x_mas_pig_run_1.png", "x_mas_pig_run_2.png", "x_mas_pig_run_3.png", "x_mas_pig_run_4.png", "x_mas_pig_run_5.png", "x_mas_pig_run_6.png", "x_mas_pig_run_7.png"
+    };
+
+    private static readonly string[] SuperPigRunFrames =
+    {
+        "super_pig_run_1.png", "super_pig_run_2.png", "super_pig_run_3.png", "super_pig_run_4.png", "super_pig_run_5.png", "super_pig_run_6.png", "super_pig_run_7.png"
+    };
+
+    private static readonly string[] DojoPigRunFrames =
+    {
+        "dd_pig_run_1.png", "dd_pig_run_2.png", "dd_pig_run_3.png", "dd_pig_run_4.png", "dd_pig_run_5.png", "dd_pig_run_6.png", "dd_pig_run_7.png"
+    };
+
+    private static readonly string[] HalloweenMonkeyRideFrames =
+    {
+        "pumpkin_monkey_ride_1.png", "pumpkin_monkey_ride_2.png", "pumpkin_monkey_ride_3.png", "pumpkin_monkey_ride_4.png", "pumpkin_monkey_ride_5.png", "pumpkin_monkey_ride_6.png", "pumpkin_monkey_ride_7.png"
+    };
+
+    private static readonly string[] ChristmasMonkeyRideFrames =
+    {
+        "x_mas_monkey_ride_1.png", "x_mas_monkey_ride_2.png", "x_mas_monkey_ride_3.png", "x_mas_monkey_ride_4.png", "x_mas_monkey_ride_5.png", "x_mas_monkey_ride_6.png", "x_mas_monkey_ride_7.png"
+    };
+
+    private static readonly string[] SuperMonkeyRideFrames =
+    {
+        "super_monkey_ride_1.png", "super_monkey_ride_2.png", "super_monkey_ride_3.png", "super_monkey_ride_4.png", "super_monkey_ride_5.png", "super_monkey_ride_6.png", "super_monkey_ride_7.png"
+    };
+
+    private static readonly string[] DojoMonkeyRideFrames =
+    {
+        "dd_monkey_ride_1.png", "dd_monkey_ride_2.png", "dd_monkey_ride_3.png", "dd_monkey_ride_4.png", "dd_monkey_ride_5.png", "dd_monkey_ride_6.png", "dd_monkey_ride_7.png"
+    };
+
+    private static readonly string[] HalloweenMonkeyJumpFrames =
+    {
+        "pumpkin_monkey_jump_1.png", "pumpkin_monkey_jump_2.png", "pumpkin_monkey_jump_3.png", "pumpkin_monkey_jump_4.png", "pumpkin_monkey_jump_5.png"
+    };
+
+    private static readonly string[] ChristmasMonkeyJumpFrames =
+    {
+        "x_mas_monkey_jump_1.png", "x_mas_monkey_jump_2.png", "x_mas_monkey_jump_3.png", "x_mas_monkey_jump_4.png", "x_mas_monkey_jump_5.png"
+    };
+
+    private static readonly string[] SuperMonkeyJumpFrames =
+    {
+        "super_monkey_jump_1.png", "super_monkey_jump_2.png", "super_monkey_jump_3.png", "super_monkey_jump_4.png", "super_monkey_jump_5.png"
+    };
+
+    private static readonly string[] DojoMonkeyJumpFrames =
+    {
+        "dd_monkey_jump_1.png", "dd_monkey_jump_2.png", "dd_monkey_jump_3.png", "dd_monkey_jump_4.png", "dd_monkey_jump_5.png"
+    };
+
+    private static readonly string[] HalloweenMonkeyBounceFrames =
+    {
+        "pumpkin_monkey_bounce_1.png", "pumpkin_monkey_bounce_2.png", "pumpkin_monkey_bounce_3.png", "pumpkin_monkey_bounce_4.png", "pumpkin_monkey_bounce_5.png"
+    };
+
+    private static readonly string[] ChristmasMonkeyBounceFrames =
+    {
+        "x_mas_monkey_bounce_1.png", "x_mas_monkey_bounce_2.png", "x_mas_monkey_bounce_3.png", "x_mas_monkey_bounce_4.png", "x_mas_monkey_bounce_5.png"
+    };
+
+    private static readonly string[] SuperMonkeyBounceFrames =
+    {
+        "super_monkey_bounce_1.png", "super_monkey_bounce_2.png", "super_monkey_bounce_3.png", "super_monkey_bounce_4.png", "super_monkey_bounce_5.png"
+    };
+
+    private static readonly string[] DojoMonkeyBounceFrames =
+    {
+        "dd_monkey_bounce_1.png", "dd_monkey_bounce_2.png", "dd_monkey_bounce_3.png", "dd_monkey_bounce_4.png", "dd_monkey_bounce_5.png"
+    };
+
+    public static string GetPigRunCostumeFrame(SeasonType season, int frameIndex)
+    {
+        int idx = Mathf.Clamp(frameIndex, 0, 6);
+        return season switch
+        {
+            SeasonType.Halloween => HalloweenPigRunFrames[idx],
+            SeasonType.Christmas => ChristmasPigRunFrames[idx],
+            SeasonType.SuperHero => SuperPigRunFrames[idx],
+            SeasonType.DojoDanger => DojoPigRunFrames[idx],
+            _ => null
+        };
+    }
+
+    public static string GetPigJumpCostumeFrame(SeasonType season, bool monkeyGrounded)
+    {
+        if (!monkeyGrounded)
+        {
+            return season switch
+            {
+                SeasonType.Halloween => "franken_pig_jump.png",
+                SeasonType.Christmas => "x_mas_pig_jump.png",
+                SeasonType.SuperHero => "super_pig_jump.png",
+                SeasonType.DojoDanger => "dd_pig_jump.png",
+                _ => null
+            };
+        }
+
+        return season switch
+        {
+            SeasonType.Halloween => "franken_pig_jump_tail_pull.png",
+            SeasonType.Christmas => "x_mas_pig_jump_tail_pull.png",
+            SeasonType.SuperHero => "super_pig_jump_tail_pull.png",
+            SeasonType.DojoDanger => "dd_pig_jump_tail_pull.png",
+            _ => null
+        };
+    }
+
+    public static string GetPigCrashCostumeFrame(SeasonType season)
+    {
+        return season switch
+        {
+            SeasonType.Halloween => "franken_pig_crash.png",
+            SeasonType.Christmas => "x_mas_pig_crash.png",
+            SeasonType.SuperHero => "super_pig_crash.png",
+            SeasonType.DojoDanger => "dd_pig_crash.png",
+            _ => null
+        };
+    }
+
+    public static string GetMonkeyRideCostumeFrame(SeasonType season, int frameIndex)
+    {
+        int idx = Mathf.Clamp(frameIndex, 0, 6);
+        return season switch
+        {
+            SeasonType.Halloween => HalloweenMonkeyRideFrames[idx],
+            SeasonType.Christmas => ChristmasMonkeyRideFrames[idx],
+            SeasonType.SuperHero => SuperMonkeyRideFrames[idx],
+            SeasonType.DojoDanger => DojoMonkeyRideFrames[idx],
+            _ => null
+        };
+    }
+
+    public static string GetMonkeyJumpCostumeFrame(SeasonType season, int frameIndex)
+    {
+        int idx = Mathf.Clamp(frameIndex, 0, 4);
+        return season switch
+        {
+            SeasonType.Halloween => HalloweenMonkeyJumpFrames[idx],
+            SeasonType.Christmas => ChristmasMonkeyJumpFrames[idx],
+            SeasonType.SuperHero => SuperMonkeyJumpFrames[idx],
+            SeasonType.DojoDanger => DojoMonkeyJumpFrames[idx],
+            _ => null
+        };
+    }
+
+    public static string GetMonkeyBounceCostumeFrame(SeasonType season, int frameIndex)
+    {
+        int idx = Mathf.Clamp(frameIndex, 0, 4);
+        return season switch
+        {
+            SeasonType.Halloween => HalloweenMonkeyBounceFrames[idx],
+            SeasonType.Christmas => ChristmasMonkeyBounceFrames[idx],
+            SeasonType.SuperHero => SuperMonkeyBounceFrames[idx],
+            SeasonType.DojoDanger => DojoMonkeyBounceFrames[idx],
+            _ => null
+        };
+    }
+
+    public static string GetMonkeyTailPullCostumeFrame(SeasonType season)
+    {
+        return season switch
+        {
+            SeasonType.Halloween => "pumpkin_monkey_tail_pull.png",
+            SeasonType.Christmas => "x_mas_monkey_tail_pull.png",
+            SeasonType.SuperHero => "super_monkey_tail_pull.png",
+            SeasonType.DojoDanger => "dd_monkey_tail_pull.png",
+            _ => null
+        };
+    }
+
+    public static string GetMonkeyFallCostumeFrame(SeasonType season)
+    {
+        return season switch
+        {
+            SeasonType.Halloween => "pumpkin_monkey_fall_1.png",
+            SeasonType.Christmas => "x_mas_monkey_fall_1.png",
+            SeasonType.SuperHero => "super_monkey_fall_1.png",
+            SeasonType.DojoDanger => "dd_monkey_fall_1.png",
+            _ => null
+        };
+    }
+
+    public static void DrawCostumeOverlay(CanvasItem canvas, Vector2 baseTopLeft, Vector2 baseSize, SpriteFrameData overlayFrame)
+    {
+        if (overlayFrame?.Texture == null)
+        {
+            return;
+        }
+
+        Vector2 canvasTopLeft = baseTopLeft + new Vector2(
+            (baseSize.X - overlayFrame.SourceSize.X) * 0.5f,
+            (baseSize.Y - overlayFrame.SourceSize.Y) * 0.5f
+        );
+        Vector2 drawPos = overlayFrame.Trimmed
+            ? canvasTopLeft
+            : canvasTopLeft + new Vector2(overlayFrame.ColorRect.Position.X, overlayFrame.ColorRect.Position.Y);
+        canvas.DrawTexture(overlayFrame.Texture, drawPos);
+    }
+
+    private static void DrawCostumeOverlayCentered(CanvasItem canvas, SpriteFrameData overlayFrame)
+    {
+        if (overlayFrame?.Texture == null)
+        {
+            return;
+        }
+
+        Vector2 localPos = new Vector2(-overlayFrame.SourceSize.X * 0.5f, -overlayFrame.SourceSize.Y * 0.5f);
+        if (!overlayFrame.Trimmed)
+        {
+            localPos += new Vector2(overlayFrame.ColorRect.Position.X, overlayFrame.ColorRect.Position.Y);
+        }
+        canvas.DrawTexture(overlayFrame.Texture, localPos);
+    }
+
     public Hero(AssetManager assetMgr)
     {
         _assetMgr = assetMgr;
@@ -252,6 +476,60 @@ public sealed class Hero
     {
         IsInvincible = true;
         InvincibleTimer = duration;
+    }
+
+    public void ReviveWithWings()
+    {
+        IsCrashing = false;
+        CrashTimer = 0.0f;
+        CrashRot = 0.0f;
+        PrevCrashRot = 0.0f;
+
+        MonkeyCrashX = -23.0f;
+        MonkeyCrashY = 42.0f;
+        MonkeyCrashVx = 140.0f;
+        MonkeyCrashVy = 420.0f;
+        MonkeyCrashRot = 0.0f;
+        PrevMonkeyCrashX = -23.0f;
+        PrevMonkeyCrashY = 42.0f;
+        PrevMonkeyCrashRot = 0.0f;
+
+        PigGrounded = false;
+        PigIsJumping = true;
+        PigJumpPressed = false;
+        _pigJumpBufferTimer = 0.0f;
+        PigAltitude = Mathf.Max(PigAltitude, 48.0f);
+        PrevPigAltitude = PigAltitude;
+        PigVy = 520.0f;
+
+        MonkeyGrounded = false;
+        MonkeyIsJumping = true;
+        MonkeyBouncing = false;
+        MonkeyJumpPressed = false;
+        _monkeyJumpBufferTimer = 0.0f;
+        MonkeyAltitude = Mathf.Max(MonkeyAltitude, 36.0f);
+        PrevMonkeyAltitude = MonkeyAltitude;
+        MonkeyVy = 420.0f;
+
+        MakeInvincible(4.0f);
+
+        for (int i = 0; i < 18 && FlameParticles.Count < 60; i++)
+        {
+            Particle fp = _particlePool.Rent();
+            fp.X = BaseX + _rng.RandfRange(-28.0f, 28.0f);
+            fp.Y = (GroundY - PigAltitude) - _rng.RandfRange(12.0f, 56.0f);
+            fp.PrevX = fp.X;
+            fp.PrevY = fp.Y;
+            fp.Vx = _rng.RandfRange(-140.0f, 140.0f);
+            fp.Vy = _rng.RandfRange(-160.0f, 40.0f);
+            fp.Radius = _rng.RandfRange(3.0f, 6.5f);
+            fp.Life = 0.55f;
+            fp.MaxLife = 0.55f;
+            fp.Color = i % 2 == 0 ? new Color(1.0f, 0.96f, 0.75f, 0.95f) : new Color(1.0f, 1.0f, 1.0f, 0.95f);
+            FlameParticles.Add(fp);
+        }
+
+        _assetMgr.PlaySound("angelwings.wav");
     }
 
     public void Crash()
@@ -535,13 +813,16 @@ public sealed class Hero
             }
 
             string pFrame;
+            string pCostumeFrame;
             if (!PigGrounded)
             {
                 pFrame = !MonkeyGrounded ? "pig_jump.png" : "pig_jump_tail_pull.png";
+                pCostumeFrame = GetPigJumpCostumeFrame(Season, MonkeyGrounded);
             }
             else
             {
                 pFrame = PigRunFrames[Mathf.Clamp(AnimFrame, 0, 6)];
+                pCostumeFrame = GetPigRunCostumeFrame(Season, AnimFrame);
             }
 
             Texture2D pSpr = _assetMgr.GetTexture(pFrame, "pig_frames.kss");
@@ -549,33 +830,47 @@ public sealed class Hero
             {
                 Vector2 pPos = new Vector2(BaseX - pSpr.GetWidth() * 0.5f, feetY - pSpr.GetHeight());
                 canvas.DrawTexture(pSpr, pPos);
+                if (pCostumeFrame != null)
+                {
+                    SpriteFrameData pCostume = _assetMgr.GetFrame(pCostumeFrame, SeasonalResolver.GetSeasonalPigSheet(Season));
+                    DrawCostumeOverlay(canvas, pPos, pSpr.GetSize(), pCostume);
+                }
             }
 
             string mFrame;
+            string mCostumeFrame;
             if (!MonkeyGrounded)
             {
                 int mNum = Mathf.Clamp((int)(5.0f - (MonkeyVy + 400.0f) / 200.0f), 1, 5);
                 mFrame = MonkeyJumpFrames[mNum - 1];
+                mCostumeFrame = GetMonkeyJumpCostumeFrame(Season, mNum - 1);
             }
             else if (!PigGrounded)
             {
                 mFrame = "monkey_tail_pull.png";
+                mCostumeFrame = GetMonkeyTailPullCostumeFrame(Season);
             }
             else if (MonkeyBouncing)
             {
                 mFrame = MonkeyBounceFrames[Mathf.Clamp(BounceFrameIdx, 0, 4)];
+                mCostumeFrame = GetMonkeyBounceCostumeFrame(Season, BounceFrameIdx);
             }
             else
             {
                 mFrame = MonkeyRideFrames[Mathf.Clamp(AnimFrame, 0, 6)];
+                mCostumeFrame = GetMonkeyRideCostumeFrame(Season, AnimFrame);
             }
 
-            string preferredHeroSheet = SeasonalResolver.GetSeasonalHeroSheet(Season);
-            Texture2D mSpr = _assetMgr.GetTexture(mFrame, preferredHeroSheet) ?? _assetMgr.GetTexture(mFrame, "monkey_frames_iphone.kss");
+            Texture2D mSpr = _assetMgr.GetTexture(mFrame, "monkey_frames_iphone.kss");
             if (mSpr != null)
             {
                 Vector2 mPos = new Vector2(monkeyBaseX - mSpr.GetWidth() * 0.5f, monkeyBaseY - mSpr.GetHeight());
                 canvas.DrawTexture(mSpr, mPos);
+                if (mCostumeFrame != null)
+                {
+                    SpriteFrameData mCostume = _assetMgr.GetFrame(mCostumeFrame, SeasonalResolver.GetSeasonalHeroSheet(Season));
+                    DrawCostumeOverlay(canvas, mPos, mSpr.GetSize(), mCostume);
+                }
             }
         }
         else
@@ -591,6 +886,12 @@ public sealed class Hero
                 Transform2D xform = new Transform2D(crashRot, new Vector2(BaseX, GroundY - pSpr.GetHeight() * 0.5f));
                 canvas.DrawSetTransformMatrix(xform);
                 canvas.DrawTexture(pSpr, new Vector2(-pSpr.GetWidth() * 0.5f, -pSpr.GetHeight() * 0.5f));
+                string pCrashCostumeFrame = GetPigCrashCostumeFrame(Season);
+                if (pCrashCostumeFrame != null)
+                {
+                    SpriteFrameData pCrashCostume = _assetMgr.GetFrame(pCrashCostumeFrame, SeasonalResolver.GetSeasonalPigSheet(Season));
+                    DrawCostumeOverlayCentered(canvas, pCrashCostume);
+                }
                 canvas.DrawSetTransformMatrix(Transform2D.Identity);
             }
 
@@ -600,6 +901,12 @@ public sealed class Hero
                 Transform2D mxform = new Transform2D(mCrashRot, new Vector2(BaseX + mCrashX, GroundY - mCrashY - mSpr.GetHeight() * 0.5f));
                 canvas.DrawSetTransformMatrix(mxform);
                 canvas.DrawTexture(mSpr, new Vector2(-mSpr.GetWidth() * 0.5f, -mSpr.GetHeight() * 0.5f));
+                string mFallCostumeFrame = GetMonkeyFallCostumeFrame(Season);
+                if (mFallCostumeFrame != null)
+                {
+                    SpriteFrameData mFallCostume = _assetMgr.GetFrame(mFallCostumeFrame, SeasonalResolver.GetSeasonalHeroSheet(Season));
+                    DrawCostumeOverlayCentered(canvas, mFallCostume);
+                }
                 canvas.DrawSetTransformMatrix(Transform2D.Identity);
             }
         }
