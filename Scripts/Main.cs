@@ -736,18 +736,6 @@ public partial class Main : Node2D
             DrawString(comboFont, new Vector2(viewW - streakSz.X - 16.0f, 52.0f), streakStr, HorizontalAlignment.Left, -1.0f, 20, Colors.White);
         }
 
-        Texture2D mBtn = _assetMgr.GetTexture("monkey_jump_btn.png", "menus/ui_sprite_sheet.kss");
-        if (mBtn != null)
-        {
-            DrawTexture(mBtn, new Vector2(16.0f, viewH - 96.0f));
-        }
-
-        Texture2D pBtn = _assetMgr.GetTexture("pig_jump_btn.png", "menus/ui_sprite_sheet.kss");
-        if (pBtn != null)
-        {
-            DrawTexture(pBtn, new Vector2(viewW - pBtn.GetWidth() - 16.0f, viewH - 96.0f));
-        }
-
         if (_hero.IsInvincible)
         {
             float barW = 100.0f * (_hero.InvincibleTimer / 8.0f);
@@ -824,7 +812,14 @@ public partial class Main : Node2D
 
         Font tek = _assetMgr.GetFont("tekton_17");
 
-        _keybindBtnRect = new Rect2(cx - 110.0f, 184.0f, 220.0f, 34.0f);
+        if (_highScore > 0)
+        {
+            string hs = $"BEST SCORE: {_highScore}";
+            Vector2 hsSz = tek.GetStringSize(hs, HorizontalAlignment.Left, -1.0f, 17);
+            DrawString(tek, new Vector2(viewW - hsSz.X - 16.0f, 26.0f), hs, HorizontalAlignment.Left, -1.0f, 17, Colors.Yellow);
+        }
+
+        _keybindBtnRect = new Rect2(cx - 100.0f, 248.0f, 200.0f, 28.0f);
         Color btnBg = _isListeningForInput ? new Color(0.35f, 0.22f, 0.1f) : new Color(0.18f, 0.12f, 0.08f);
         Color btnBorder = _isListeningForInput ? Colors.Yellow : Colors.Gold;
         DrawRect(_keybindBtnRect, btnBg, true);
@@ -836,21 +831,11 @@ public partial class Main : Node2D
 
         Vector2 bSz = tek.GetStringSize(bindText, HorizontalAlignment.Left, -1.0f, 17);
         Color textCol = _isListeningForInput ? Colors.Yellow : Colors.White;
-        DrawString(tek, new Vector2(_keybindBtnRect.Position.X + (_keybindBtnRect.Size.X - bSz.X) * 0.5f, _keybindBtnRect.Position.Y + 23.0f), bindText, HorizontalAlignment.Left, -1.0f, 17, textCol);
+        DrawString(tek, new Vector2(_keybindBtnRect.Position.X + (_keybindBtnRect.Size.X - bSz.X) * 0.5f, _keybindBtnRect.Position.Y + 20.0f), bindText, HorizontalAlignment.Left, -1.0f, 17, textCol);
 
-        string hint1 = $"[{_inputConfig.GetPrimaryJumpKeyName()}]: Jump (Double Jump in air)";
-        string hint2 = "[A] / [D]: Independent Monkey / Pig Jumps";
-        Vector2 h1Sz = tek.GetStringSize(hint1, HorizontalAlignment.Left, -1.0f, 17);
-        Vector2 h2Sz = tek.GetStringSize(hint2, HorizontalAlignment.Left, -1.0f, 17);
-        DrawString(tek, new Vector2(cx - h1Sz.X * 0.5f, 245.0f), hint1, HorizontalAlignment.Left, -1.0f, 17, Colors.White);
-        DrawString(tek, new Vector2(cx - h2Sz.X * 0.5f, 268.0f), hint2, HorizontalAlignment.Left, -1.0f, 17, Colors.White);
-
-        if (_highScore > 0)
-        {
-            string hs = $"BEST SCORE: {_highScore}";
-            Vector2 hsSz = tek.GetStringSize(hs, HorizontalAlignment.Left, -1.0f, 17);
-            DrawString(tek, new Vector2(cx - hsSz.X * 0.5f, 296.0f), hs, HorizontalAlignment.Left, -1.0f, 17, Colors.Yellow);
-        }
+        string hint = "[A] / [D]: Monkey / Pig Jumps   |   Click Button or [K] to Remap";
+        Vector2 hSz = tek.GetStringSize(hint, HorizontalAlignment.Left, -1.0f, 17);
+        DrawString(tek, new Vector2(cx - hSz.X * 0.5f, 298.0f), hint, HorizontalAlignment.Left, -1.0f, 17, Colors.White);
     }
 
     private void DrawPaused(float viewW, float viewH)
