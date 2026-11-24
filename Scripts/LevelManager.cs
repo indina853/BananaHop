@@ -4,7 +4,16 @@ using Godot;
 
 namespace BabyMonkey;
 
-public class LevelItem
+public enum PickupKind
+{
+    None,
+    Banana,
+    RipeBanana,
+    Coin,
+    Pepper
+}
+
+public sealed class LevelItem : IPoolable
 {
     public string Name;
     public string Prefab;
@@ -17,6 +26,7 @@ public class LevelItem
     public bool IsObstacle;
     public bool IsPickup;
     public bool IsTerrain;
+    public PickupKind PickupType;
     public float ScaleX = 1.0f;
     public float ScaleY = 1.0f;
     public float BoundsW = 40.0f;
@@ -27,36 +37,97 @@ public class LevelItem
     public List<string[]> Fragments = new List<string[]>();
     public bool Collected;
     public bool Exploded;
+
+    public void Reset()
+    {
+        Name = null;
+        Prefab = null;
+        X = 0.0f;
+        Y = 0.0f;
+        WorldX = 0.0f;
+        WorldY = 0.0f;
+        Frame = null;
+        Sheet = null;
+        IsObstacle = false;
+        IsPickup = false;
+        IsTerrain = false;
+        PickupType = PickupKind.None;
+        ScaleX = 1.0f;
+        ScaleY = 1.0f;
+        BoundsW = 40.0f;
+        BoundsH = 40.0f;
+        BoundsXOff = 0.0f;
+        BoundsYOff = 0.0f;
+        Sound = null;
+        Fragments = null;
+        Collected = false;
+        Exploded = false;
+    }
 }
 
-public class DebrisFragment
+public sealed class DebrisFragment : IPoolable
 {
     public string Frame;
     public string Sheet;
     public float X;
     public float Y;
+    public float PrevX;
+    public float PrevY;
     public float Vx;
     public float Vy;
     public float Angle;
+    public float PrevAngle;
     public float Vrot;
     public float Life;
+
+    public void Reset()
+    {
+        Frame = null;
+        Sheet = null;
+        X = 0.0f;
+        Y = 0.0f;
+        PrevX = 0.0f;
+        PrevY = 0.0f;
+        Vx = 0.0f;
+        Vy = 0.0f;
+        Angle = 0.0f;
+        PrevAngle = 0.0f;
+        Vrot = 0.0f;
+        Life = 0.0f;
+    }
 }
 
 public class LevelManager
 {
+    private static readonly List<string> DefaultFallbackAreas = new List<string>
+    {
+        "areas/bushArea.kfab",
+        "areas/lowArea.kfab",
+        "areas/fenceArea.kfab",
+        "areas/bananasArea.kfab"
+    };
+
+    private static readonly List<string> SingleBushFallback = new List<string>
+    {
+        "areas/bushArea.kfab"
+    };
+
     private readonly AssetManager _assetMgr;
     private readonly RandomNumberGenerator _rng = new RandomNumberGenerator();
     private readonly Dictionary<string, List<LevelItem>> _areasData = new Dictionary<string, List<LevelItem>>();
+    private readonly ObjectPool<LevelItem> _itemPool = new ObjectPool<LevelItem>(128);
+    private readonly ObjectPool<DebrisFragment> _fragmentPool = new ObjectPool<DebrisFragment>(64);
 
     public float GroundY { get; set; } = 240.0f;
 
     public List<float> DifficultyTimes { get; } = new List<float>();
     public List<List<List<string>>> PotentialAreas { get; } = new List<List<List<string>>>();
-    public List<LevelItem> ActiveEntities { get; } = new List<LevelItem>();
-    public List<LevelItem> ActiveTerrains { get; } = new List<LevelItem>();
-    public List<DebrisFragment> ActiveFragments { get; } = new List<DebrisFragment>();
+    public List<LevelItem> ActiveEntities { get; } = new List<LevelItem>(64);
+    public List<LevelItem> ActiveTerrains { get; } = new List<LevelItem>(32);
+    public List<DebrisFragment> ActiveFragments { get; } = new List<DebrisFragment>(32);
 
     public float CurrentWorldX { get; private set; }
+    public float PrevWorldX { get; private set; }
     public float NextSpawnX { get; private set; }
     public int DifficultyLevel { get; private set; }
     public float ElapsedTime { get; private set; }
@@ -355,6 +426,22 @@ public class LevelManager
                 string lowerPfn = prefabFn.ToLowerInvariant();
                 bool isObstacle = obsData != null || lowerPfn.Contains("obstacle") || lowerPfn.Contains("fence") || lowerPfn.Contains("bush") || lowerPfn.Contains("cactus") || lowerPfn.Contains("pumpkin") || lowerPfn.Contains("campfire") || lowerPfn.Contains("easteregg") || lowerPfn.Contains("hamster") || lowerPfn.Contains("hay") || lowerPfn.Contains("hazard") || lowerPfn.Contains("sandcastle") || lowerPfn.Contains("scarecrow") || lowerPfn.Contains("scat") || lowerPfn.Contains("spider") || lowerPfn.Contains("stonehead") || lowerPfn.Contains("trex") || lowerPfn.Contains("unicorn") || lowerPfn.Contains("waste") || lowerPfn.Contains("candy");
                 bool isPickup = !isObstacle && (pBeh.ContainsKey("itemPickupBonus") || lowerPfn.Contains("powerup") || lowerPfn.Contains("banana") || lowerPfn.Contains("coin") || lowerPfn.Contains("pepper"));
+                PickupKind pickupType = PickupKind.None;
+                if (isPickup)
+                {
+                    if (lowerPfn.Contains("banana"))
+                    {
+                        pickupType = lowerPfn.Contains("ripe") ? PickupKind.RipeBanana : PickupKind.Banana;
+                    }
+                    else if (lowerPfn.Contains("coin"))
+                    {
+                        pickupType = PickupKind.Coin;
+                    }
+                    else if (lowerPfn.Contains("pepper"))
+                    {
+                        pickupType = PickupKind.Pepper;
+                    }
+                }
 
                 string sound = null;
                 if (obsData != null)
@@ -497,6 +584,7 @@ public class LevelManager
                     IsObstacle = isObstacle,
                     IsPickup = isPickup,
                     IsTerrain = isTerrain,
+                    PickupType = pickupType,
                     ScaleX = scaleX,
                     ScaleY = scaleY,
                     BoundsW = bw,
@@ -514,10 +602,26 @@ public class LevelManager
 
     public void Reset()
     {
+        for (int i = 0; i < ActiveEntities.Count; i++)
+        {
+            _itemPool.Return(ActiveEntities[i]);
+        }
         ActiveEntities.Clear();
-        ActiveFragments.Clear();
+
+        for (int i = 0; i < ActiveTerrains.Count; i++)
+        {
+            _itemPool.Return(ActiveTerrains[i]);
+        }
         ActiveTerrains.Clear();
+
+        for (int i = 0; i < ActiveFragments.Count; i++)
+        {
+            _fragmentPool.Return(ActiveFragments[i]);
+        }
+        ActiveFragments.Clear();
+
         CurrentWorldX = 0.0f;
+        PrevWorldX = 0.0f;
         NextSpawnX = 0.0f;
         DifficultyLevel = 0;
         ElapsedTime = 0.0f;
@@ -531,6 +635,46 @@ public class LevelManager
         }
     }
 
+    public void CapturePreviousState()
+    {
+        PrevWorldX = CurrentWorldX;
+        for (int i = 0; i < ActiveFragments.Count; i++)
+        {
+            DebrisFragment f = ActiveFragments[i];
+            f.PrevX = f.X;
+            f.PrevY = f.Y;
+            f.PrevAngle = f.Angle;
+        }
+    }
+
+    private LevelItem RentItemFromTemplate(LevelItem item, bool forceNonObstacle)
+    {
+        LevelItem inst = _itemPool.Rent();
+        inst.Name = item.Name;
+        inst.Prefab = item.Prefab;
+        inst.X = item.X;
+        inst.Y = item.Y;
+        inst.WorldX = NextSpawnX + item.X;
+        inst.WorldY = item.Y;
+        inst.Frame = item.Frame;
+        inst.Sheet = item.Sheet;
+        inst.IsObstacle = forceNonObstacle ? false : item.IsObstacle;
+        inst.IsPickup = item.IsPickup;
+        inst.IsTerrain = item.IsTerrain;
+        inst.PickupType = item.PickupType;
+        inst.ScaleX = item.ScaleX;
+        inst.ScaleY = item.ScaleY;
+        inst.BoundsW = item.BoundsW;
+        inst.BoundsH = item.BoundsH;
+        inst.BoundsXOff = item.BoundsXOff;
+        inst.BoundsYOff = item.BoundsYOff;
+        inst.Sound = item.Sound;
+        inst.Fragments = item.Fragments;
+        inst.Collected = false;
+        inst.Exploded = false;
+        return inst;
+    }
+
     private void SpawnSafeStartArea()
     {
         string chosen = "areas/lowArea.kfab";
@@ -540,38 +684,15 @@ public class LevelManager
             _areasData[chosen] = items;
         }
 
-        foreach (LevelItem item in items)
+        for (int i = 0; i < items.Count; i++)
         {
+            LevelItem item = items[i];
             if (item.IsObstacle)
             {
                 continue;
             }
 
-            LevelItem inst = new LevelItem
-            {
-                Name = item.Name,
-                Prefab = item.Prefab,
-                X = item.X,
-                Y = item.Y,
-                WorldX = NextSpawnX + item.X,
-                WorldY = item.Y,
-                Frame = item.Frame,
-                Sheet = item.Sheet,
-                IsObstacle = false,
-                IsPickup = item.IsPickup,
-                IsTerrain = item.IsTerrain,
-                ScaleX = item.ScaleX,
-                ScaleY = item.ScaleY,
-                BoundsW = item.BoundsW,
-                BoundsH = item.BoundsH,
-                BoundsXOff = item.BoundsXOff,
-                BoundsYOff = item.BoundsYOff,
-                Sound = item.Sound,
-                Fragments = item.Fragments,
-                Collected = false,
-                Exploded = false
-            };
-
+            LevelItem inst = RentItemFromTemplate(item, true);
             if (inst.IsTerrain)
             {
                 ActiveTerrains.Add(inst);
@@ -589,14 +710,14 @@ public class LevelManager
     {
         if (PotentialAreas.Count == 0)
         {
-            return ["areas/bushArea.kfab", "areas/lowArea.kfab", "areas/fenceArea.kfab", "areas/bananasArea.kfab"];
+            return DefaultFallbackAreas;
         }
 
         int dIdx = Mathf.Clamp(DifficultyLevel, 0, PotentialAreas.Count - 1);
         List<List<string>> group = PotentialAreas[dIdx];
         if (group.Count == 0)
         {
-            return ["areas/bushArea.kfab"];
+            return SingleBushFallback;
         }
 
         int subIdx = _rng.RandiRange(0, group.Count - 1);
@@ -614,33 +735,9 @@ public class LevelManager
             _areasData[chosen] = items;
         }
 
-        foreach (LevelItem item in items)
+        for (int i = 0; i < items.Count; i++)
         {
-            LevelItem inst = new LevelItem
-            {
-                Name = item.Name,
-                Prefab = item.Prefab,
-                X = item.X,
-                Y = item.Y,
-                WorldX = NextSpawnX + item.X,
-                WorldY = item.Y,
-                Frame = item.Frame,
-                Sheet = item.Sheet,
-                IsObstacle = item.IsObstacle,
-                IsPickup = item.IsPickup,
-                IsTerrain = item.IsTerrain,
-                ScaleX = item.ScaleX,
-                ScaleY = item.ScaleY,
-                BoundsW = item.BoundsW,
-                BoundsH = item.BoundsH,
-                BoundsXOff = item.BoundsXOff,
-                BoundsYOff = item.BoundsYOff,
-                Sound = item.Sound,
-                Fragments = item.Fragments,
-                Collected = false,
-                Exploded = false
-            };
-
+            LevelItem inst = RentItemFromTemplate(items[i], false);
             if (inst.IsTerrain)
             {
                 ActiveTerrains.Add(inst);
@@ -682,6 +779,7 @@ public class LevelManager
             if (e.WorldX - CurrentWorldX < -300.0f || e.Collected || e.Exploded)
             {
                 ActiveEntities.RemoveAt(i);
+                _itemPool.Return(e);
             }
         }
 
@@ -691,6 +789,7 @@ public class LevelManager
             if (t.WorldX - CurrentWorldX < -600.0f)
             {
                 ActiveTerrains.RemoveAt(i);
+                _itemPool.Return(t);
             }
         }
 
@@ -705,6 +804,7 @@ public class LevelManager
             if (f.Life <= 0.0f)
             {
                 ActiveFragments.RemoveAt(i);
+                _fragmentPool.Return(f);
             }
         }
     }
@@ -720,40 +820,45 @@ public class LevelManager
         float ox = obs.WorldX - CurrentWorldX;
         float oy = GroundY - obs.BoundsH * 0.5f;
 
-        if (obs.Fragments.Count > 0)
+        if (obs.Fragments != null && obs.Fragments.Count > 0)
         {
-            foreach (string[] frag in obs.Fragments)
+            for (int i = 0; i < obs.Fragments.Count; i++)
             {
-                ActiveFragments.Add(new DebrisFragment
-                {
-                    Frame = frag[0],
-                    Sheet = frag[1],
-                    X = ox,
-                    Y = oy,
-                    Vx = _rng.RandfRange(-140.0f, 180.0f),
-                    Vy = _rng.RandfRange(-350.0f, -150.0f),
-                    Angle = _rng.RandfRange(0.0f, Mathf.Pi * 2.0f),
-                    Vrot = _rng.RandfRange(-Mathf.Pi * 2.5f, Mathf.Pi * 2.5f),
-                    Life = 1.5f
-                });
+                string[] frag = obs.Fragments[i];
+                DebrisFragment df = _fragmentPool.Rent();
+                df.Frame = frag[0];
+                df.Sheet = frag[1];
+                df.X = ox;
+                df.Y = oy;
+                df.PrevX = ox;
+                df.PrevY = oy;
+                df.Vx = _rng.RandfRange(-140.0f, 180.0f);
+                df.Vy = _rng.RandfRange(-350.0f, -150.0f);
+                df.Angle = _rng.RandfRange(0.0f, Mathf.Pi * 2.0f);
+                df.PrevAngle = df.Angle;
+                df.Vrot = _rng.RandfRange(-Mathf.Pi * 2.5f, Mathf.Pi * 2.5f);
+                df.Life = 1.5f;
+                ActiveFragments.Add(df);
             }
         }
         else if (!string.IsNullOrEmpty(obs.Frame))
         {
             for (int i = 0; i < 3; i++)
             {
-                ActiveFragments.Add(new DebrisFragment
-                {
-                    Frame = obs.Frame,
-                    Sheet = obs.Sheet,
-                    X = ox,
-                    Y = oy,
-                    Vx = _rng.RandfRange(-140.0f, 180.0f),
-                    Vy = _rng.RandfRange(-300.0f, -120.0f),
-                    Angle = _rng.RandfRange(0.0f, Mathf.Pi * 2.0f),
-                    Vrot = _rng.RandfRange(-Mathf.Pi * 2.5f, Mathf.Pi * 2.5f),
-                    Life = 1.0f
-                });
+                DebrisFragment df = _fragmentPool.Rent();
+                df.Frame = obs.Frame;
+                df.Sheet = obs.Sheet;
+                df.X = ox;
+                df.Y = oy;
+                df.PrevX = ox;
+                df.PrevY = oy;
+                df.Vx = _rng.RandfRange(-140.0f, 180.0f);
+                df.Vy = _rng.RandfRange(-300.0f, -120.0f);
+                df.Angle = _rng.RandfRange(0.0f, Mathf.Pi * 2.0f);
+                df.PrevAngle = df.Angle;
+                df.Vrot = _rng.RandfRange(-Mathf.Pi * 2.5f, Mathf.Pi * 2.5f);
+                df.Life = 1.0f;
+                ActiveFragments.Add(df);
             }
         }
     }
@@ -776,12 +881,18 @@ public class LevelManager
         return new Rect2(ix - colW * 0.5f, itemY - colH * 0.5f, colW, colH);
     }
 
-    public void Draw(CanvasItem canvas)
+    public void Draw(CanvasItem canvas, float interpAlpha = 1.0f, float viewWidth = 640.0f)
     {
-        foreach (LevelItem ter in ActiveTerrains)
+        float t = Mathf.Clamp(interpAlpha, 0.0f, 1.0f);
+        float renderWorldX = Mathf.Lerp(PrevWorldX, CurrentWorldX, t);
+        float cullMinX = -320.0f;
+        float cullMaxX = viewWidth + 320.0f;
+
+        for (int i = 0; i < ActiveTerrains.Count; i++)
         {
-            float tx = ter.WorldX - CurrentWorldX;
-            if (string.IsNullOrEmpty(ter.Frame))
+            LevelItem ter = ActiveTerrains[i];
+            float tx = ter.WorldX - renderWorldX;
+            if (tx < cullMinX || tx > cullMaxX || string.IsNullOrEmpty(ter.Frame))
             {
                 continue;
             }
@@ -807,14 +918,20 @@ public class LevelManager
             }
         }
 
-        foreach (LevelItem ent in ActiveEntities)
+        for (int i = 0; i < ActiveEntities.Count; i++)
         {
+            LevelItem ent = ActiveEntities[i];
             if (ent.Collected || ent.Exploded || string.IsNullOrEmpty(ent.Frame))
             {
                 continue;
             }
 
-            float ex = ent.WorldX - CurrentWorldX;
+            float ex = ent.WorldX - renderWorldX;
+            if (ex < cullMinX || ex > cullMaxX)
+            {
+                continue;
+            }
+
             Texture2D spr = _assetMgr.GetTexture(ent.Frame, ent.Sheet);
             if (spr == null)
             {
@@ -847,8 +964,9 @@ public class LevelManager
             }
         }
 
-        foreach (DebrisFragment frag in ActiveFragments)
+        for (int i = 0; i < ActiveFragments.Count; i++)
         {
+            DebrisFragment frag = ActiveFragments[i];
             if (string.IsNullOrEmpty(frag.Frame))
             {
                 continue;
@@ -860,8 +978,11 @@ public class LevelManager
                 continue;
             }
 
+            float fx = Mathf.Lerp(frag.PrevX, frag.X, t);
+            float fy = Mathf.Lerp(frag.PrevY, frag.Y, t);
+            float fAngle = Mathf.Lerp(frag.PrevAngle, frag.Angle, t);
             Vector2 sz = spr.GetSize();
-            Transform2D xform = new Transform2D(frag.Angle, new Vector2(frag.X, frag.Y));
+            Transform2D xform = new Transform2D(fAngle, new Vector2(fx, fy));
             canvas.DrawSetTransformMatrix(xform);
             canvas.DrawTexture(spr, new Vector2(-sz.X * 0.5f, -sz.Y * 0.5f));
             canvas.DrawSetTransformMatrix(Transform2D.Identity);

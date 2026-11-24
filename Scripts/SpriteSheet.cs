@@ -149,8 +149,14 @@ public class SpriteSheet
                     else
                     {
                         frameImg = sheetImage.GetRegion(safeRect);
+                        if (frameImg.GetFormat() != Image.Format.Rgba8)
+                        {
+                            frameImg.Convert(Image.Format.Rgba8);
+                        }
                     }
 
+                    frameImg.FixAlphaEdges();
+                    frameImg.GenerateMipmaps();
                     tex = ImageTexture.CreateFromImage(frameImg);
                 }
                 catch

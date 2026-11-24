@@ -8,6 +8,8 @@ public sealed class Particle : IPoolable
 {
     public float X;
     public float Y;
+    public float PrevX;
+    public float PrevY;
     public float Vx;
     public float Vy;
     public float Radius;
@@ -19,6 +21,8 @@ public sealed class Particle : IPoolable
     {
         X = 0.0f;
         Y = 0.0f;
+        PrevX = 0.0f;
+        PrevY = 0.0f;
         Vx = 0.0f;
         Vy = 0.0f;
         Radius = 0.0f;
@@ -75,6 +79,13 @@ public sealed class Hero
     public float MonkeyCrashVx { get; private set; } = 140.0f;
     public float MonkeyCrashVy { get; private set; } = 420.0f;
     public float MonkeyCrashRot { get; private set; }
+
+    public float PrevPigAltitude { get; private set; }
+    public float PrevMonkeyAltitude { get; private set; }
+    public float PrevCrashRot { get; private set; }
+    public float PrevMonkeyCrashX { get; private set; } = -23.0f;
+    public float PrevMonkeyCrashY { get; private set; }
+    public float PrevMonkeyCrashRot { get; private set; }
 
     public bool IsInvincible { get; private set; }
     public float InvincibleTimer { get; private set; }
@@ -147,6 +158,13 @@ public sealed class Hero
         MonkeyCrashVx = 140.0f;
         MonkeyCrashVy = 420.0f;
         MonkeyCrashRot = 0.0f;
+
+        PrevPigAltitude = 0.0f;
+        PrevMonkeyAltitude = 0.0f;
+        PrevCrashRot = 0.0f;
+        PrevMonkeyCrashX = -23.0f;
+        PrevMonkeyCrashY = 42.0f;
+        PrevMonkeyCrashRot = 0.0f;
 
         IsInvincible = false;
         InvincibleTimer = 0.0f;
@@ -249,8 +267,22 @@ public sealed class Hero
         MonkeyCrashY = 42.0f + MonkeyAltitude;
         MonkeyCrashVx = 180.0f;
         MonkeyCrashVy = 450.0f;
+        PrevCrashRot = CrashRot;
+        PrevMonkeyCrashX = MonkeyCrashX;
+        PrevMonkeyCrashY = MonkeyCrashY;
+        PrevMonkeyCrashRot = MonkeyCrashRot;
         _assetMgr.PlaySound("Baby Monkey Wahhh (v1).wav");
         _assetMgr.PlaySound("splat8.wav");
+    }
+
+    public void CapturePreviousState()
+    {
+        PrevPigAltitude = PigAltitude;
+        PrevMonkeyAltitude = MonkeyAltitude;
+        PrevCrashRot = CrashRot;
+        PrevMonkeyCrashX = MonkeyCrashX;
+        PrevMonkeyCrashY = MonkeyCrashY;
+        PrevMonkeyCrashRot = MonkeyCrashRot;
     }
 
     public void Update(float dt)
@@ -302,6 +334,8 @@ public sealed class Hero
                 Particle fp = _particlePool.Rent();
                 fp.X = BaseX + _rng.RandfRange(-30.0f, 20.0f);
                 fp.Y = (GroundY - PigAltitude) - _rng.RandfRange(10.0f, 40.0f);
+                fp.PrevX = fp.X;
+                fp.PrevY = fp.Y;
                 fp.Vx = _rng.RandfRange(-100.0f, -30.0f);
                 fp.Vy = _rng.RandfRange(-20.0f, 30.0f);
                 fp.Radius = _rng.RandfRange(3.0f, 7.0f);
@@ -315,6 +349,8 @@ public sealed class Hero
         for (int i = FlameParticles.Count - 1; i >= 0; i--)
         {
             Particle fp = FlameParticles[i];
+            fp.PrevX = fp.X;
+            fp.PrevY = fp.Y;
             fp.X += fp.Vx * dt;
             fp.Y += fp.Vy * dt;
             fp.Life -= dt;
@@ -401,6 +437,8 @@ public sealed class Hero
                 Particle dp = _particlePool.Rent();
                 dp.X = BaseX - 25.0f;
                 dp.Y = GroundY - 2.0f;
+                dp.PrevX = dp.X;
+                dp.PrevY = dp.Y;
                 dp.Vx = _rng.RandfRange(-60.0f, -20.0f);
                 dp.Vy = _rng.RandfRange(-20.0f, -5.0f);
                 dp.Radius = _rng.RandfRange(2.0f, 5.0f);
@@ -414,6 +452,8 @@ public sealed class Hero
         for (int i = DustParticles.Count - 1; i >= 0; i--)
         {
             Particle dp = DustParticles[i];
+            dp.PrevX = dp.X;
+            dp.PrevY = dp.Y;
             dp.X += dp.Vx * dt;
             dp.Y += dp.Vy * dt;
             dp.Life -= dt;
@@ -452,18 +492,23 @@ public sealed class Hero
         return new Rect2(BaseX - 32.0f, monkeyBaseY - 24.0f, 20.0f, 22.0f);
     }
 
-    public void Draw(CanvasItem canvas)
+    public void Draw(CanvasItem canvas, float interpAlpha = 1.0f)
     {
+        float t = Mathf.Clamp(interpAlpha, 0.0f, 1.0f);
         for (int i = 0; i < DustParticles.Count; i++)
         {
             Particle dp = DustParticles[i];
             float alpha = Mathf.Clamp(dp.Life / dp.MaxLife, 0.0f, 1.0f);
             Color c = new Color(dp.Color.R, dp.Color.G, dp.Color.B, alpha * dp.Color.A);
-            canvas.DrawCircle(new Vector2(dp.X, dp.Y), dp.Radius, c);
+            float px = Mathf.Lerp(dp.PrevX, dp.X, t);
+            float py = Mathf.Lerp(dp.PrevY, dp.Y, t);
+            canvas.DrawCircle(new Vector2(px, py), dp.Radius, c);
         }
 
-        float feetY = GroundY - PigAltitude;
-        float monkeyBaseY = feetY - 42.0f - MonkeyAltitude;
+        float pigAlt = Mathf.Lerp(PrevPigAltitude, PigAltitude, t);
+        float monkeyAlt = Mathf.Lerp(PrevMonkeyAltitude, MonkeyAltitude, t);
+        float feetY = GroundY - pigAlt;
+        float monkeyBaseY = feetY - 42.0f - monkeyAlt;
         float monkeyBaseX = BaseX - 23.0f;
 
         if (!IsCrashing)
@@ -471,7 +516,7 @@ public sealed class Hero
             Texture2D pigSh = _assetMgr.GetTexture("shadow_pig.png", "pig_frames.kss");
             if (pigSh != null)
             {
-                float scale = Mathf.Max(0.4f, 1.0f - (PigAltitude / 200.0f));
+                float scale = Mathf.Max(0.4f, 1.0f - (pigAlt / 200.0f));
                 Vector2 sz = pigSh.GetSize() * scale;
                 Vector2 pos = new Vector2(BaseX - sz.X * 0.5f, GroundY - sz.Y * 0.5f);
                 canvas.DrawTextureRect(pigSh, new Rect2(pos, sz), false);
@@ -482,7 +527,7 @@ public sealed class Hero
                 Texture2D mSh = _assetMgr.GetTexture("shadow_monkey.png", "intro_anim_sprite_sheet.kss");
                 if (mSh != null)
                 {
-                    float mScale = Mathf.Max(0.4f, 1.0f - (MonkeyAltitude / 200.0f));
+                    float mScale = Mathf.Max(0.4f, 1.0f - (monkeyAlt / 200.0f));
                     Vector2 msz = mSh.GetSize() * mScale;
                     Vector2 mpos = new Vector2(monkeyBaseX - msz.X * 0.5f, (feetY - 42.0f) - msz.Y * 0.5f);
                     canvas.DrawTextureRect(mSh, new Rect2(mpos, msz), false);
@@ -535,10 +580,15 @@ public sealed class Hero
         }
         else
         {
+            float crashRot = Mathf.Lerp(PrevCrashRot, CrashRot, t);
+            float mCrashX = Mathf.Lerp(PrevMonkeyCrashX, MonkeyCrashX, t);
+            float mCrashY = Mathf.Lerp(PrevMonkeyCrashY, MonkeyCrashY, t);
+            float mCrashRot = Mathf.Lerp(PrevMonkeyCrashRot, MonkeyCrashRot, t);
+
             Texture2D pSpr = _assetMgr.GetTexture("pig_crash.png", "pig_frames.kss");
             if (pSpr != null)
             {
-                Transform2D xform = new Transform2D(CrashRot, new Vector2(BaseX, GroundY - pSpr.GetHeight() * 0.5f));
+                Transform2D xform = new Transform2D(crashRot, new Vector2(BaseX, GroundY - pSpr.GetHeight() * 0.5f));
                 canvas.DrawSetTransformMatrix(xform);
                 canvas.DrawTexture(pSpr, new Vector2(-pSpr.GetWidth() * 0.5f, -pSpr.GetHeight() * 0.5f));
                 canvas.DrawSetTransformMatrix(Transform2D.Identity);
@@ -547,7 +597,7 @@ public sealed class Hero
             Texture2D mSpr = _assetMgr.GetTexture("monkey_fall_1.png", "monkey_frames_iphone.kss");
             if (mSpr != null)
             {
-                Transform2D mxform = new Transform2D(MonkeyCrashRot, new Vector2(BaseX + MonkeyCrashX, GroundY - MonkeyCrashY - mSpr.GetHeight() * 0.5f));
+                Transform2D mxform = new Transform2D(mCrashRot, new Vector2(BaseX + mCrashX, GroundY - mCrashY - mSpr.GetHeight() * 0.5f));
                 canvas.DrawSetTransformMatrix(mxform);
                 canvas.DrawTexture(mSpr, new Vector2(-mSpr.GetWidth() * 0.5f, -mSpr.GetHeight() * 0.5f));
                 canvas.DrawSetTransformMatrix(Transform2D.Identity);
@@ -559,7 +609,9 @@ public sealed class Hero
             Particle fp = FlameParticles[i];
             float alpha = Mathf.Clamp(fp.Life / fp.MaxLife, 0.0f, 1.0f);
             Color c = new Color(fp.Color.R, fp.Color.G, fp.Color.B, alpha * fp.Color.A);
-            canvas.DrawCircle(new Vector2(fp.X, fp.Y), fp.Radius, c);
+            float px = Mathf.Lerp(fp.PrevX, fp.X, t);
+            float py = Mathf.Lerp(fp.PrevY, fp.Y, t);
+            canvas.DrawCircle(new Vector2(px, py), fp.Radius, c);
         }
     }
 }
