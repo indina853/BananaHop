@@ -94,6 +94,10 @@ public partial class Main : Node2D
 
     public override void _Ready()
     {
+        DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Enabled);
+        Engine.MaxFps = 240;
+        Engine.PhysicsTicksPerSecond = 60;
+
         if (OS.IsDebugBuild())
         {
             ParserAuditor.RunAudit("res://assets", "docs/audit/parsers_report.txt");
