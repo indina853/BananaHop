@@ -10,6 +10,7 @@ public enum GameState
 {
     Loading,
     Menu,
+    Store,
     Playing,
     Paused,
     GameOver
@@ -88,6 +89,20 @@ public partial class Main : Node2D
     private Rect2 _restartPauseBtnRect;
     private Rect2 _quitPauseBtnRect;
     private Rect2 _buyWingsBtnRect;
+    private Rect2 _storeBtnRect;
+    private Rect2 _storeExitBtnRect;
+    private Rect2 _storeLeftBtnRect;
+    private Rect2 _storeRightBtnRect;
+    private Rect2 _storeActionBtnRect;
+    private Rect2 _storePowerupsTabRect;
+    private Rect2 _storeCostumesTabRect;
+    private Rect2 _storeCoinsTabRect;
+
+    private StoreTab _storeTab = StoreTab.Powerups;
+    private int _storeItemIndex = 0;
+    private string _storeFeedbackText = "";
+    private Color _storeFeedbackColor = Colors.White;
+    private float _storeFeedbackTimer = 0.0f;
 
     private float _mouseInactiveTimer = 0.0f;
     private Vector2 _mousePos = new Vector2(-1000.0f, -1000.0f);
@@ -95,6 +110,11 @@ public partial class Main : Node2D
     private int _pauseMenuIndex;
     private bool _prevJoyUp;
     private bool _prevJoyDown;
+    private bool _prevJoyLeft;
+    private bool _prevJoyRight;
+    private bool _prevJoyLb;
+    private bool _prevJoyRb;
+    private bool _prevJoyStore;
     private bool _prevJoyConfirm;
     private bool _prevJoyCancel;
     private bool _prevJoyStart;
@@ -128,6 +148,26 @@ public partial class Main : Node2D
     private int _cachedGoBestFontSz = -1;
     private string _cachedGoBestStr = "";
     private Vector2 _cachedGoBestSz;
+    private int _cachedGoWallet = -1;
+    private string _cachedGoWalletStr = "WALLET: 0";
+    private int _cachedGoFooterWings = -1;
+    private int _cachedGoFooterCoins = -1;
+    private string _cachedGoFooterHint = "";
+
+    private int _cachedMenuCoins = -1;
+    private string _cachedMenuCoinsStr = "0";
+    private int _cachedMenuWings = -1;
+    private string _cachedMenuWingsStr = "0";
+
+    private int _cachedStoreCoins = -1;
+    private string _cachedStoreCoinsStr = "0";
+    private int _cachedStoreWings = -1;
+    private string _cachedStoreWingsStr = "0";
+    private int _cachedStorePrice = -1;
+    private string _cachedStorePriceStr = "0";
+    private StoreTab _cachedStoreIndexTab = (StoreTab)(-1);
+    private int _cachedStoreIndexVal = -1;
+    private string _cachedStoreIndexStr = "1 / 1";
 
     private string _cachedBindText = "";
     private KeyCaptureState _cachedBindState = (KeyCaptureState)(-1);
@@ -200,10 +240,12 @@ public partial class Main : Node2D
         AddChild(_hudTextCanvas);
 
         LoadSaveData();
+        _season = SeasonalResolver.ResolveSeason(_session.EquippedCostumeId);
+        _hero.Season = _season;
         _state = GameState.Loading;
         _loadingTimer = 0.0f;
 
-        GameLog.Info("Main", $"Initialized with Season: {_season}, Quality: {_quality.CurrentTier}");
+        GameLog.Info("Main", $"Initialized with Season: {_season}, Costume: {_session.EquippedCostumeId}, Quality: {_quality.CurrentTier}");
     }
 
     private void LoadSaveData()
@@ -223,6 +265,8 @@ public partial class Main : Node2D
             int tc = 0;
             int wings = 0;
             int streak = 0;
+            string equippedCostume = StoreCatalog.DefaultCostumeId;
+            List<string> unlockedCostumes = new List<string>();
 
             if (root.TryGetProperty("high_score", out JsonElement hsEl) && hsEl.ValueKind == JsonValueKind.Number)
             {
@@ -240,8 +284,26 @@ public partial class Main : Node2D
             {
                 streak = streakEl.GetInt32();
             }
+            if (root.TryGetProperty("equipped_costume", out JsonElement eqEl) && eqEl.ValueKind == JsonValueKind.String)
+            {
+                equippedCostume = eqEl.GetString() ?? StoreCatalog.DefaultCostumeId;
+            }
+            if (root.TryGetProperty("unlocked_costumes", out JsonElement unlEl) && unlEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement item in unlEl.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.String)
+                    {
+                        string id = item.GetString();
+                        if (!string.IsNullOrEmpty(id))
+                        {
+                            unlockedCostumes.Add(id);
+                        }
+                    }
+                }
+            }
 
-            _session.SetSavedStats(hs, tc, wings, streak);
+            _session.SetSavedStats(hs, tc, wings, streak, unlockedCostumes, equippedCostume);
         }
         catch (Exception ex)
         {
@@ -263,13 +325,18 @@ public partial class Main : Node2D
         string tempPath = globalSave + ".tmp";
         try
         {
+            List<string> unlockedList = new List<string>(_session.UnlockedCostumes);
+            unlockedList.Sort(StringComparer.OrdinalIgnoreCase);
+
             var data = new
             {
-                version = 2,
+                version = 3,
                 high_score = _session.HighScore,
                 total_coins = _session.TotalCoins,
                 wings_count = _session.WingsCount,
-                record_streak = _session.RecordStreak
+                record_streak = _session.RecordStreak,
+                equipped_costume = _session.EquippedCostumeId,
+                unlocked_costumes = unlockedList
             };
             string json = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
             string dir = Path.GetDirectoryName(globalSave);
@@ -333,6 +400,173 @@ public partial class Main : Node2D
         _prevBgXHills = _bgXHills;
         _prevBgXTrees = _bgXTrees;
         _prevBgXGrass = _bgXGrass;
+        _assetMgr.PlayMusic("BabyMonkeyLoopable.mp3", true);
+    }
+
+    private void OpenStore(StoreTab initialTab = StoreTab.Powerups)
+    {
+        _state = GameState.Store;
+        _storeTab = initialTab;
+        _storeItemIndex = 0;
+        _storeFeedbackText = "";
+        _storeFeedbackTimer = 0.0f;
+        _captureState = KeyCaptureState.Idle;
+        _captureFeedbackTimer = 0.0f;
+        _inputRouter.Reset();
+        _mouseInactiveTimer = 0.0f;
+        if (Input.MouseMode != Input.MouseModeEnum.Visible)
+        {
+            Input.MouseMode = Input.MouseModeEnum.Visible;
+        }
+    }
+
+    private void SelectStoreTab(StoreTab tab)
+    {
+        if (_storeTab == tab)
+        {
+            return;
+        }
+
+        _storeTab = tab;
+        _storeItemIndex = 0;
+        _storeFeedbackText = "";
+        _storeFeedbackTimer = 0.0f;
+    }
+
+    private void StepStoreItem(int delta)
+    {
+        _storeItemIndex = StoreCatalog.WrapIndex(_storeTab, _storeItemIndex + delta);
+        _storeFeedbackText = "";
+        _storeFeedbackTimer = 0.0f;
+    }
+
+    private void SetStoreFeedback(string text, Color color, float duration = 2.0f)
+    {
+        _storeFeedbackText = text;
+        _storeFeedbackColor = color;
+        _storeFeedbackTimer = duration;
+    }
+
+    private void ExecuteStoreAction()
+    {
+        StoreItem item = StoreCatalog.GetItem(_storeTab, _storeItemIndex);
+        if (item == null)
+        {
+            return;
+        }
+
+        bool unlocked = item.Kind == StoreItemKind.Costume && _session.IsCostumeUnlocked(item.Id);
+        bool equipped = item.Kind == StoreItemKind.Costume && _session.IsCostumeEquipped(item.Id);
+        StoreAction action = StoreCatalog.ResolveAction(item, _session.TotalCoins, unlocked, equipped);
+
+        switch (action)
+        {
+            case StoreAction.Buy:
+                if (item.Kind == StoreItemKind.Powerup)
+                {
+                    if (_session.TryBuyWings(item.Price))
+                    {
+                        _assetMgr.PlaySound("coins_spent.wav");
+                        SaveGameData();
+                        SetStoreFeedback("PURCHASED ANGEL WINGS!", Colors.LimeGreen);
+                    }
+                }
+                else if (item.Kind == StoreItemKind.Costume)
+                {
+                    if (_session.TryBuyCostume(item.Id, item.Price))
+                    {
+                        SeasonalResolver.UseOverride = false;
+                        _season = SeasonalResolver.ResolveSeason(_session.EquippedCostumeId);
+                        _hero.Season = _season;
+                        _assetMgr.PlaySound("coins_spent.wav");
+                        _assetMgr.PlaySound("costume_equip.wav");
+                        SaveGameData();
+                        SetStoreFeedback($"UNLOCKED & EQUIPPED {item.Title}!", Colors.LimeGreen, 2.2f);
+                    }
+                }
+                else if (item.Kind == StoreItemKind.CoinPack)
+                {
+                    _session.AddTotalCoins(item.GrantAmount);
+                    _assetMgr.PlaySound("coins_purchased.wav");
+                    SaveGameData();
+                    SetStoreFeedback($"CLAIMED +{item.GrantAmount:N0} MONKEY BUCKS!", Colors.Gold);
+                }
+                break;
+
+            case StoreAction.Equip:
+                if (_session.TryEquipCostume(item.Id))
+                {
+                    SeasonalResolver.UseOverride = false;
+                    _season = SeasonalResolver.ResolveSeason(_session.EquippedCostumeId);
+                    _hero.Season = _season;
+                    _assetMgr.PlaySound("costume_equip.wav");
+                    SaveGameData();
+                    SetStoreFeedback($"EQUIPPED {item.Title}!", Colors.LimeGreen, 1.8f);
+                }
+                break;
+
+            case StoreAction.Unequip:
+                _session.UnequipCostume();
+                SeasonalResolver.UseOverride = false;
+                _season = SeasonalResolver.ResolveSeason(_session.EquippedCostumeId);
+                _hero.Season = _season;
+                _assetMgr.PlaySound("costume_equip.wav");
+                SaveGameData();
+                SetStoreFeedback("UNEQUIPPED COSTUME", Colors.Yellow, 1.8f);
+                break;
+
+            case StoreAction.InsufficientFunds:
+                _assetMgr.PlaySound("splat8.wav");
+                int needed = Math.Max(1, item.Price - _session.TotalCoins);
+                SetStoreFeedback($"NEED {needed} MORE MONKEY BUCKS!", Colors.OrangeRed);
+                break;
+        }
+    }
+
+    private void HandleGameOverWingsAction()
+    {
+        if (_session.WingsCount > 0)
+        {
+            ReviveFromGameOver();
+        }
+        else if (_session.TryBuyWings(StoreCatalog.AngelWingsPrice))
+        {
+            _assetMgr.PlaySound("coins_spent.wav");
+            SaveGameData();
+        }
+        else
+        {
+            _assetMgr.PlaySound("splat8.wav");
+        }
+    }
+
+    private void ReviveFromGameOver()
+    {
+        if (!_session.TryUseWings())
+        {
+            return;
+        }
+
+        float clearMinX = _levelMgr.CurrentWorldX - 120.0f;
+        float clearMaxX = _levelMgr.CurrentWorldX + 360.0f;
+        for (int i = 0; i < _levelMgr.ActiveEntities.Count; i++)
+        {
+            LevelItem ent = _levelMgr.ActiveEntities[i];
+            if (ent.IsObstacle && !ent.Exploded && ent.WorldX >= clearMinX && ent.WorldX <= clearMaxX)
+            {
+                ent.Exploded = true;
+            }
+        }
+
+        _hero.ReviveWithWings();
+        SaveGameData();
+
+        _state = GameState.Playing;
+        _smartControlledPig = false;
+        _smartControlledMonkey = false;
+        _inputRouter.Reset();
+        _clock.Reset();
+        _mouseInactiveTimer = 0.0f;
         _assetMgr.PlayMusic("BabyMonkeyLoopable.mp3", true);
     }
 
@@ -454,7 +688,7 @@ public partial class Main : Node2D
             }
             else if (keyEvent.Keycode == Key.F2)
             {
-                _season = (SeasonType)(((int)_season + 1) % 4);
+                _season = (SeasonType)(((int)_season + 1) % SeasonalResolver.SeasonCount);
                 SeasonalResolver.OverrideSeason = _season;
                 SeasonalResolver.UseOverride = true;
                 _hero.Season = _season;
@@ -529,9 +763,40 @@ public partial class Main : Node2D
                     _captureState = KeyCaptureState.Confirmed;
                     _captureFeedbackTimer = 1.8f;
                 }
+                else if (keyEvent.Keycode == Key.S)
+                {
+                    OpenStore();
+                }
                 else if (keyEvent.Keycode == Key.Space || keyEvent.Keycode == Key.Enter)
                 {
                     StartGame();
+                }
+            }
+            else if (_state == GameState.Store)
+            {
+                if (keyEvent.Keycode == Key.Escape || keyEvent.Keycode == Key.M || keyEvent.Keycode == Key.B)
+                {
+                    StartMenu();
+                }
+                else if (keyEvent.Keycode == Key.Left || keyEvent.Keycode == Key.A)
+                {
+                    StepStoreItem(-1);
+                }
+                else if (keyEvent.Keycode == Key.Right || keyEvent.Keycode == Key.D)
+                {
+                    StepStoreItem(1);
+                }
+                else if (keyEvent.Keycode == Key.Up || keyEvent.Keycode == Key.W || keyEvent.Keycode == Key.Q)
+                {
+                    SelectStoreTab(StoreCatalog.NextTab(_storeTab, -1));
+                }
+                else if (keyEvent.Keycode == Key.Down || keyEvent.Keycode == Key.S || keyEvent.Keycode == Key.E || keyEvent.Keycode == Key.Tab)
+                {
+                    SelectStoreTab(StoreCatalog.NextTab(_storeTab, 1));
+                }
+                else if (keyEvent.Keycode == Key.Space || keyEvent.Keycode == Key.Enter)
+                {
+                    ExecuteStoreAction();
                 }
             }
             else if (_state == GameState.Playing)
@@ -547,6 +812,10 @@ public partial class Main : Node2D
                 else if (keyEvent.Keycode == Key.M)
                 {
                     StartMenu();
+                }
+                else if (keyEvent.Keycode == Key.E || keyEvent.Keycode == Key.W)
+                {
+                    HandleGameOverWingsAction();
                 }
             }
         }
@@ -570,10 +839,45 @@ public partial class Main : Node2D
                         {
                             StartGame();
                         }
+                        else if (_storeBtnRect.HasPoint(m))
+                        {
+                            OpenStore();
+                        }
                         else if (_keybindBtnRect.HasPoint(m))
                         {
                             _captureState = KeyCaptureState.AwaitingKey;
                             _captureFeedbackTimer = 0.0f;
+                        }
+                    }
+                    else if (_state == GameState.Store)
+                    {
+                        if (_storeExitBtnRect.HasPoint(m))
+                        {
+                            StartMenu();
+                        }
+                        else if (_storePowerupsTabRect.HasPoint(m))
+                        {
+                            SelectStoreTab(StoreTab.Powerups);
+                        }
+                        else if (_storeCostumesTabRect.HasPoint(m))
+                        {
+                            SelectStoreTab(StoreTab.Costumes);
+                        }
+                        else if (_storeCoinsTabRect.HasPoint(m))
+                        {
+                            SelectStoreTab(StoreTab.Coins);
+                        }
+                        else if (_storeLeftBtnRect.HasPoint(m))
+                        {
+                            StepStoreItem(-1);
+                        }
+                        else if (_storeRightBtnRect.HasPoint(m))
+                        {
+                            StepStoreItem(1);
+                        }
+                        else if (_storeActionBtnRect.HasPoint(m))
+                        {
+                            ExecuteStoreAction();
                         }
                     }
                     else if (_state == GameState.Playing)
@@ -619,11 +923,7 @@ public partial class Main : Node2D
                         }
                         else if (_buyWingsBtnRect.HasPoint(m))
                         {
-                            if (_session.TryBuyWings(50))
-                            {
-                                _assetMgr.PlaySound("coin.wav");
-                                SaveGameData();
-                            }
+                            HandleGameOverWingsAction();
                         }
                     }
                 }
@@ -665,9 +965,47 @@ public partial class Main : Node2D
             }
             else if (touchEvent.Pressed)
             {
-                if (_state == GameState.Menu && _playBtnRect.HasPoint(tPos))
+                if (_state == GameState.Menu)
                 {
-                    StartGame();
+                    if (_playBtnRect.HasPoint(tPos))
+                    {
+                        StartGame();
+                    }
+                    else if (_storeBtnRect.HasPoint(tPos))
+                    {
+                        OpenStore();
+                    }
+                }
+                else if (_state == GameState.Store)
+                {
+                    if (_storeExitBtnRect.HasPoint(tPos))
+                    {
+                        StartMenu();
+                    }
+                    else if (_storePowerupsTabRect.HasPoint(tPos))
+                    {
+                        SelectStoreTab(StoreTab.Powerups);
+                    }
+                    else if (_storeCostumesTabRect.HasPoint(tPos))
+                    {
+                        SelectStoreTab(StoreTab.Costumes);
+                    }
+                    else if (_storeCoinsTabRect.HasPoint(tPos))
+                    {
+                        SelectStoreTab(StoreTab.Coins);
+                    }
+                    else if (_storeLeftBtnRect.HasPoint(tPos))
+                    {
+                        StepStoreItem(-1);
+                    }
+                    else if (_storeRightBtnRect.HasPoint(tPos))
+                    {
+                        StepStoreItem(1);
+                    }
+                    else if (_storeActionBtnRect.HasPoint(tPos))
+                    {
+                        ExecuteStoreAction();
+                    }
                 }
                 else if (_state == GameState.Paused)
                 {
@@ -696,10 +1034,9 @@ public partial class Main : Node2D
                     {
                         StartMenu();
                     }
-                    else if (_buyWingsBtnRect.HasPoint(tPos) && _session.TryBuyWings(50))
+                    else if (_buyWingsBtnRect.HasPoint(tPos))
                     {
-                        _assetMgr.PlaySound("coin.wav");
-                        SaveGameData();
+                        HandleGameOverWingsAction();
                     }
                 }
             }
@@ -728,18 +1065,33 @@ public partial class Main : Node2D
     {
         bool joyUp = Input.IsJoyButtonPressed(0, JoyButton.DpadUp);
         bool joyDown = Input.IsJoyButtonPressed(0, JoyButton.DpadDown);
+        bool joyLeft = Input.IsJoyButtonPressed(0, JoyButton.DpadLeft);
+        bool joyRight = Input.IsJoyButtonPressed(0, JoyButton.DpadRight);
+        bool joyLb = Input.IsJoyButtonPressed(0, JoyButton.LeftShoulder);
+        bool joyRb = Input.IsJoyButtonPressed(0, JoyButton.RightShoulder);
+        bool joyStore = Input.IsJoyButtonPressed(0, JoyButton.Y);
         bool joyConfirm = Input.IsJoyButtonPressed(0, _inputConfig.JumpJoyButton);
         bool joyCancel = Input.IsJoyButtonPressed(0, _inputConfig.PigJoyButton);
         bool joyStart = Input.IsJoyButtonPressed(0, _inputConfig.PauseJoyButton);
 
         bool upJust = joyUp && !_prevJoyUp;
         bool downJust = joyDown && !_prevJoyDown;
+        bool leftJust = joyLeft && !_prevJoyLeft;
+        bool rightJust = joyRight && !_prevJoyRight;
+        bool lbJust = joyLb && !_prevJoyLb;
+        bool rbJust = joyRb && !_prevJoyRb;
+        bool storeJust = joyStore && !_prevJoyStore;
         bool confirmJust = joyConfirm && !_prevJoyConfirm;
         bool cancelJust = joyCancel && !_prevJoyCancel;
         bool startJust = joyStart && !_prevJoyStart;
 
         _prevJoyUp = joyUp;
         _prevJoyDown = joyDown;
+        _prevJoyLeft = joyLeft;
+        _prevJoyRight = joyRight;
+        _prevJoyLb = joyLb;
+        _prevJoyRb = joyRb;
+        _prevJoyStore = joyStore;
         _prevJoyConfirm = joyConfirm;
         _prevJoyCancel = joyCancel;
         _prevJoyStart = joyStart;
@@ -749,6 +1101,37 @@ public partial class Main : Node2D
             if (confirmJust || startJust)
             {
                 StartGame();
+            }
+            else if (storeJust)
+            {
+                OpenStore();
+            }
+        }
+        else if (_state == GameState.Store)
+        {
+            if (cancelJust || startJust)
+            {
+                StartMenu();
+            }
+            else if (leftJust)
+            {
+                StepStoreItem(-1);
+            }
+            else if (rightJust)
+            {
+                StepStoreItem(1);
+            }
+            else if (lbJust || upJust)
+            {
+                SelectStoreTab(StoreCatalog.NextTab(_storeTab, -1));
+            }
+            else if (rbJust || downJust)
+            {
+                SelectStoreTab(StoreCatalog.NextTab(_storeTab, 1));
+            }
+            else if (confirmJust)
+            {
+                ExecuteStoreAction();
             }
         }
         else if (_state == GameState.Playing)
@@ -791,6 +1174,10 @@ public partial class Main : Node2D
             else if (cancelJust)
             {
                 StartMenu();
+            }
+            else if (storeJust)
+            {
+                HandleGameOverWingsAction();
             }
         }
     }
@@ -858,6 +1245,15 @@ public partial class Main : Node2D
             }
         }
 
+        if (_storeFeedbackTimer > 0.0f)
+        {
+            _storeFeedbackTimer -= dt;
+            if (_storeFeedbackTimer <= 0.0f)
+            {
+                _storeFeedbackText = "";
+            }
+        }
+
         if (_state == GameState.Playing)
         {
             _quality.AutoEvaluate(_telemetry.CurrentFps, dt);
@@ -887,7 +1283,7 @@ public partial class Main : Node2D
                 StartMenu();
             }
         }
-        else if (_state == GameState.Menu)
+        else if (_state == GameState.Menu || _state == GameState.Store)
         {
             _prevBgXMountains = _bgXMountains;
             _prevBgXHills = _bgXHills;
@@ -1241,12 +1637,13 @@ public partial class Main : Node2D
         float alpha = _state == GameState.Playing ? _clock.SubFrameInterpolation : 1.0f;
         DrawParallax(canvas, _currentLogicalW, _currentLogicalH, alpha);
 
-        if (_state == GameState.Menu)
+        if (_state == GameState.Menu || _state == GameState.Store)
         {
             float cx = _currentLogicalW * 0.5f;
             float groundY = _currentGroundY;
             float pigMenuX = cx;
             float monkeyMenuX = pigMenuX - 23.0f;
+            int frameIdx = _menuAnimFrame % 7;
 
             Texture2D pigSh = _assetMgr.GetTexture("shadow_pig.png", "pig_frames.kss");
             if (pigSh != null)
@@ -1255,20 +1652,31 @@ public partial class Main : Node2D
                 canvas.DrawTexture(pigSh, new Vector2(pigMenuX - shSz.X * 0.5f, groundY - shSz.Y * 0.5f));
             }
 
-            Texture2D pigSpr = _assetMgr.GetTexture(Hero.PigRunFrames[_menuAnimFrame % 7], "pig_frames.kss");
+            Texture2D pigSpr = _assetMgr.GetTexture(Hero.PigRunFrames[frameIdx], "pig_frames.kss");
             if (pigSpr != null)
             {
                 Vector2 pos = new Vector2(pigMenuX - pigSpr.GetWidth() * 0.5f, groundY - pigSpr.GetHeight());
                 canvas.DrawTexture(pigSpr, pos);
+                string pigCostumeFrame = Hero.GetPigRunCostumeFrame(_season, frameIdx);
+                if (pigCostumeFrame != null)
+                {
+                    SpriteFrameData pigCostume = _assetMgr.GetFrame(pigCostumeFrame, SeasonalResolver.GetSeasonalPigSheet(_season));
+                    Hero.DrawCostumeOverlay(canvas, pos, pigSpr.GetSize(), pigCostume);
+                }
             }
 
-            string preferredHeroSheet = SeasonalResolver.GetSeasonalHeroSheet(_season);
-            string mFrame = Hero.MonkeyRideFrames[_menuAnimFrame % 7];
-            Texture2D monkeySpr = _assetMgr.GetTexture(mFrame, preferredHeroSheet) ?? _assetMgr.GetTexture(mFrame, "monkey_frames_iphone.kss");
+            string mFrame = Hero.MonkeyRideFrames[frameIdx];
+            Texture2D monkeySpr = _assetMgr.GetTexture(mFrame, "monkey_frames_iphone.kss");
             if (monkeySpr != null)
             {
                 Vector2 pos = new Vector2(monkeyMenuX - monkeySpr.GetWidth() * 0.5f, (groundY - 42.0f) - monkeySpr.GetHeight());
                 canvas.DrawTexture(monkeySpr, pos);
+                string monkeyCostumeFrame = Hero.GetMonkeyRideCostumeFrame(_season, frameIdx);
+                if (monkeyCostumeFrame != null)
+                {
+                    SpriteFrameData monkeyCostume = _assetMgr.GetFrame(monkeyCostumeFrame, SeasonalResolver.GetSeasonalHeroSheet(_season));
+                    Hero.DrawCostumeOverlay(canvas, pos, monkeySpr.GetSize(), monkeyCostume);
+                }
             }
 
             DrawForegroundGrass(canvas, _currentLogicalW, 1.0f);
@@ -1305,6 +1713,40 @@ public partial class Main : Node2D
             {
                 canvas.DrawTextureRect(playSpr, drawPlayRect, false, playHov ? new Color(1.08f, 1.08f, 1.08f) : Colors.White);
             }
+
+            float storeSz = 116.0f * uiScale;
+            float storeX = _playBtnRect.End.X + 44.0f * uiScale;
+            float storeY = playY + (playH - storeSz) * 0.5f;
+            _storeBtnRect = new Rect2(storeX, storeY, storeSz, storeSz);
+            bool storeHov = _storeBtnRect.HasPoint(_mousePos);
+            Rect2 drawStoreRect = storeHov
+                ? new Rect2(_storeBtnRect.Position - new Vector2(4.0f, 4.0f) * uiScale, _storeBtnRect.Size + new Vector2(8.0f, 8.0f) * uiScale)
+                : _storeBtnRect;
+
+            Texture2D storeSpr = _assetMgr.GetTexture("store_btn.png", "menus/ui_sprite_sheet.kss");
+            if (storeSpr != null)
+            {
+                canvas.DrawTextureRect(storeSpr, drawStoreRect, false, storeHov ? new Color(1.1f, 1.1f, 1.1f) : Colors.White);
+            }
+
+            Texture2D coinIcon = _assetMgr.GetTexture("coin_sm.png", StoreCatalog.StoreSheet);
+            if (coinIcon != null)
+            {
+                float iconSz = 42.0f * uiScale;
+                canvas.DrawTextureRect(coinIcon, new Rect2(safe.Position.X, safe.Position.Y + 8.0f * uiScale, iconSz, iconSz), false);
+            }
+
+            Texture2D wingIcon = _assetMgr.GetTexture("angel_wings_inventory_icon.png", StoreCatalog.StoreSheet);
+            if (wingIcon != null)
+            {
+                float wingW = 48.0f * uiScale;
+                float wingH = 42.0f * uiScale;
+                canvas.DrawTextureRect(wingIcon, new Rect2(safe.Position.X, safe.Position.Y + 58.0f * uiScale, wingW, wingH), false);
+            }
+        }
+        else if (_state == GameState.Store)
+        {
+            DrawStoreSprites(canvas, vpW, vpH, uiScale, safe);
         }
         else if (_state == GameState.Playing || _state == GameState.Paused)
         {
@@ -1384,14 +1826,19 @@ public partial class Main : Node2D
                 canvas.DrawTextureRect(contSpr, new Rect2(cPos, cSz), false);
             }
 
-            Texture2D buyWingsSpr = _assetMgr.GetTexture("game_over_buy_wings_btn.png", "menus/ui_sprite_sheet.kss");
-            if (buyWingsSpr != null)
+            string wingsBtnFrame = _session.WingsCount > 0 ? "game_over_use_wings_btn.png" : "game_over_buy_wings_btn.png";
+            Texture2D wingsActionSpr = _assetMgr.GetTexture(wingsBtnFrame, "menus/ui_sprite_sheet.kss");
+            if (wingsActionSpr != null)
             {
                 float bwW = 110.0f * boardScale;
                 float bwH = 50.0f * boardScale;
                 _buyWingsBtnRect = new Rect2(boardX + 348.0f * boardScale, boardY + 138.0f * boardScale, bwW, bwH);
                 bool bwHov = _buyWingsBtnRect.HasPoint(_mousePos);
-                canvas.DrawTextureRect(buyWingsSpr, _buyWingsBtnRect, false, bwHov ? new Color(1.1f, 1.1f, 1.1f) : Colors.White);
+                bool canAffordOrUse = _session.WingsCount > 0 || _session.TotalCoins >= StoreCatalog.AngelWingsPrice;
+                Color tint = !canAffordOrUse
+                    ? new Color(0.55f, 0.55f, 0.55f, 0.85f)
+                    : (bwHov ? new Color(1.1f, 1.1f, 1.1f) : Colors.White);
+                canvas.DrawTextureRect(wingsActionSpr, _buyWingsBtnRect, false, tint);
             }
 
             float btnW = 146.0f * boardScale;
@@ -1481,6 +1928,25 @@ public partial class Main : Node2D
                 canvas.DrawString(hvdMed, new Vector2(safe.End.X - _cachedHighScoreSz.X, safe.Position.Y + 36.0f * uiScale), _cachedHighScoreStr, HorizontalAlignment.Left, -1.0f, hsFontSz, Colors.Yellow);
             }
 
+            if (_session.TotalCoins != _cachedMenuCoins)
+            {
+                _cachedMenuCoins = _session.TotalCoins;
+                _cachedMenuCoinsStr = _cachedMenuCoins.ToString();
+            }
+            if (_session.WingsCount != _cachedMenuWings)
+            {
+                _cachedMenuWings = _session.WingsCount;
+                _cachedMenuWingsStr = _cachedMenuWings.ToString();
+            }
+
+            int menuStatSz = Mathf.Max(14, Mathf.RoundToInt(30.0f * uiScale));
+            canvas.DrawString(hvdMed, new Vector2(safe.Position.X + 56.0f * uiScale, safe.Position.Y + 38.0f * uiScale), _cachedMenuCoinsStr, HorizontalAlignment.Left, -1.0f, menuStatSz, Colors.Gold);
+            canvas.DrawString(hvdMed, new Vector2(safe.Position.X + 56.0f * uiScale, safe.Position.Y + 88.0f * uiScale), _cachedMenuWingsStr, HorizontalAlignment.Left, -1.0f, menuStatSz, Colors.White);
+
+            int storeLblSz = Mathf.Max(14, Mathf.RoundToInt(24.0f * uiScale));
+            Vector2 stSz = hvdMed.GetStringSize("STORE", HorizontalAlignment.Left, -1.0f, storeLblSz);
+            canvas.DrawString(hvdMed, new Vector2(_storeBtnRect.Position.X + (_storeBtnRect.Size.X - stSz.X) * 0.5f, _storeBtnRect.End.Y + 28.0f * uiScale), "STORE", HorizontalAlignment.Left, -1.0f, storeLblSz, Colors.Gold);
+
             float btnW = 420.0f * uiScale;
             float btnH = 56.0f * uiScale;
             float hintY = safe.End.Y - 14.0f * uiScale;
@@ -1538,13 +2004,17 @@ public partial class Main : Node2D
             if (primaryKey != _cachedHintKey || string.IsNullOrEmpty(_cachedHintText))
             {
                 _cachedHintKey = primaryKey;
-                _cachedHintText = $"[A]/[Left]: Monkey   |   [D]/[Right]: Pig   |   [{_inputConfig.GetPrimaryJumpKeyName()}]/Click: Smart Jump   |   [K] Remap   |   [R] Reset   |   [F11] Fullscreen";
+                _cachedHintText = $"[A]/[Left]: Monkey   |   [D]/[Right]: Pig   |   [{_inputConfig.GetPrimaryJumpKeyName()}]/Click: Smart Jump   |   [S] Store   |   [K] Remap   |   [R] Reset   |   [F11] Fullscreen";
             }
 
             int hintFontSz = Mathf.Max(12, Mathf.RoundToInt(22.0f * uiScale));
             Vector2 hSz = crispUiFont.GetStringSize(_cachedHintText, HorizontalAlignment.Left, -1.0f, hintFontSz);
             canvas.DrawString(crispUiFont, new Vector2(cx - hSz.X * 0.5f + 1.5f * uiScale, hintY + 1.5f * uiScale), _cachedHintText, HorizontalAlignment.Left, -1.0f, hintFontSz, new Color(0.0f, 0.0f, 0.0f, 0.75f));
             canvas.DrawString(crispUiFont, new Vector2(cx - hSz.X * 0.5f, hintY), _cachedHintText, HorizontalAlignment.Left, -1.0f, hintFontSz, Colors.White);
+        }
+        else if (_state == GameState.Store)
+        {
+            DrawStoreText(canvas, vpW, vpH, uiScale, safe, hvdBig, hvdMed, crispUiFont);
         }
         else if (_state == GameState.Playing || _state == GameState.Paused)
         {
@@ -1691,10 +2161,31 @@ public partial class Main : Node2D
         canvas.DrawString(hvdMed, new Vector2(boardX + 135.0f * boardScale, boardY + 175.0f * boardScale), _cachedGoStreakStr, HorizontalAlignment.Left, -1.0f, statFontSz, Colors.White);
         canvas.DrawString(hvdMed, new Vector2(boardX + 312.0f * boardScale, boardY + 168.0f * boardScale), _cachedGoWingsStr, HorizontalAlignment.Left, -1.0f, statFontSz, Colors.White);
 
+        if (_session.TotalCoins != _cachedGoWallet)
+        {
+            _cachedGoWallet = _session.TotalCoins;
+            _cachedGoWalletStr = $"WALLET: {_cachedGoWallet}";
+        }
+
+        int hintSz = Mathf.Max(12, Mathf.RoundToInt(13.0f * boardScale));
+        string wingCostHint = _session.WingsCount > 0 ? "USE WING" : "50 BUCKS";
+        Color wingHintColor = _session.WingsCount > 0
+            ? Colors.LimeGreen
+            : (_session.TotalCoins >= StoreCatalog.AngelWingsPrice ? Colors.Gold : Colors.OrangeRed);
+        canvas.DrawString(crispUiFont, new Vector2(boardX + 352.0f * boardScale, boardY + 204.0f * boardScale), wingCostHint, HorizontalAlignment.Left, -1.0f, hintSz, wingHintColor);
+        canvas.DrawString(crispUiFont, new Vector2(boardX + 248.0f * boardScale, boardY + 204.0f * boardScale), _cachedGoWalletStr, HorizontalAlignment.Left, -1.0f, hintSz, Colors.Gold);
+
+        if (_session.WingsCount != _cachedGoFooterWings || _session.TotalCoins != _cachedGoFooterCoins || string.IsNullOrEmpty(_cachedGoFooterHint))
+        {
+            _cachedGoFooterWings = _session.WingsCount;
+            _cachedGoFooterCoins = _session.TotalCoins;
+            string wingsKeyHint = _cachedGoFooterWings > 0 ? "[E] Use Wings" : "[E] Buy Wings (50)";
+            _cachedGoFooterHint = $"[SPACE] Replay   |   [M] Main Menu   |   {wingsKeyHint}";
+        }
+
         int footerFontSz = Mathf.Max(14, Mathf.RoundToInt(24.0f * uiScale));
         float footerY = Mathf.Min(safe.End.Y - 10.0f * uiScale, boardY + 322.0f * boardScale);
-        string kReplay = "[SPACE] Replay   |   [M] Main Menu";
-        Vector2 krSz = crispUiFont.GetStringSize(kReplay, HorizontalAlignment.Left, -1.0f, footerFontSz);
+        Vector2 krSz = crispUiFont.GetStringSize(_cachedGoFooterHint, HorizontalAlignment.Left, -1.0f, footerFontSz);
 
         if (_session.HighScore > 0)
         {
@@ -1707,12 +2198,269 @@ public partial class Main : Node2D
             }
             float totalW = krSz.X + _cachedGoBestSz.X;
             float startX = cx - totalW * 0.5f;
-            canvas.DrawString(crispUiFont, new Vector2(startX, footerY), kReplay, HorizontalAlignment.Left, -1.0f, footerFontSz, Colors.White);
+            canvas.DrawString(crispUiFont, new Vector2(startX, footerY), _cachedGoFooterHint, HorizontalAlignment.Left, -1.0f, footerFontSz, Colors.White);
             canvas.DrawString(crispUiFont, new Vector2(startX + krSz.X, footerY), _cachedGoBestStr, HorizontalAlignment.Left, -1.0f, footerFontSz, Colors.Gold);
         }
         else
         {
-            canvas.DrawString(crispUiFont, new Vector2(cx - krSz.X * 0.5f, footerY), kReplay, HorizontalAlignment.Left, -1.0f, footerFontSz, Colors.White);
+            canvas.DrawString(crispUiFont, new Vector2(cx - krSz.X * 0.5f, footerY), _cachedGoFooterHint, HorizontalAlignment.Left, -1.0f, footerFontSz, Colors.White);
         }
+    }
+
+    private void ComputeStorePanelLayout(float vpW, float vpH, float uiScale, Rect2 safe, out float storeScale, out float panelX, out float panelY, out float panelW, out float panelH)
+    {
+        storeScale = Mathf.Min(vpW / 1920.0f, vpH / 1080.0f) * 3.4f;
+        panelW = 280.0f * storeScale;
+        panelH = 221.0f * storeScale;
+        panelX = (vpW - panelW) * 0.5f;
+        panelY = Mathf.Max(safe.Position.Y + 24.0f * uiScale, (vpH - panelH) * 0.5f - 12.0f * uiScale);
+    }
+
+    private void DrawStoreSprites(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe)
+    {
+        canvas.DrawRect(new Rect2(0.0f, 0.0f, vpW, vpH), new Color(0.0f, 0.0f, 0.0f, 0.65f));
+
+        ComputeStorePanelLayout(vpW, vpH, uiScale, safe, out float storeScale, out float panelX, out float panelY, out float panelW, out float panelH);
+
+        Texture2D bgSpr = _assetMgr.GetTexture("store_background.png", StoreCatalog.StoreSheet);
+        if (bgSpr != null)
+        {
+            canvas.DrawTextureRect(bgSpr, new Rect2(panelX, panelY, panelW, panelH), false);
+        }
+
+        float tabY = panelY - 18.0f * storeScale;
+        float tabH = 24.0f * storeScale;
+        float pTabW = 72.0f * storeScale;
+        float cTabW = 72.0f * storeScale;
+        float mTabW = 26.0f * storeScale;
+        float tabGap = 6.0f * storeScale;
+
+        _storePowerupsTabRect = new Rect2(panelX + 12.0f * storeScale, tabY, pTabW, tabH);
+        _storeCostumesTabRect = new Rect2(_storePowerupsTabRect.End.X + tabGap, tabY, cTabW, tabH);
+        _storeCoinsTabRect = new Rect2(_storeCostumesTabRect.End.X + tabGap, tabY, mTabW, tabH);
+
+        Texture2D pTabSpr = _assetMgr.GetTexture(_storeTab == StoreTab.Powerups ? "powerups_btn_selected.png" : "powerups_btn.png", StoreCatalog.StoreSheet);
+        if (pTabSpr != null)
+        {
+            canvas.DrawTextureRect(pTabSpr, _storePowerupsTabRect, false, _storePowerupsTabRect.HasPoint(_mousePos) ? new Color(1.08f, 1.08f, 1.08f) : Colors.White);
+        }
+
+        Texture2D cTabSpr = _assetMgr.GetTexture(_storeTab == StoreTab.Costumes ? "constume_btn_selected.png" : "constume_btn.png", StoreCatalog.StoreSheet);
+        if (cTabSpr != null)
+        {
+            canvas.DrawTextureRect(cTabSpr, _storeCostumesTabRect, false, _storeCostumesTabRect.HasPoint(_mousePos) ? new Color(1.08f, 1.08f, 1.08f) : Colors.White);
+        }
+
+        Texture2D mTabSpr = _assetMgr.GetTexture(_storeTab == StoreTab.Coins ? "coins_btn_selected.png" : "coins_btn.png", StoreCatalog.StoreSheet);
+        if (mTabSpr != null)
+        {
+            canvas.DrawTextureRect(mTabSpr, _storeCoinsTabRect, false, _storeCoinsTabRect.HasPoint(_mousePos) ? new Color(1.08f, 1.08f, 1.08f) : Colors.White);
+        }
+
+        float exitW = 44.0f * storeScale;
+        float exitH = 19.0f * storeScale;
+        _storeExitBtnRect = new Rect2(panelX + panelW - exitW - 8.0f * storeScale, panelY + 8.0f * storeScale, exitW, exitH);
+        Texture2D exitSpr = _assetMgr.GetTexture("exit_btn.png", StoreCatalog.StoreSheet);
+        if (exitSpr != null)
+        {
+            canvas.DrawTextureRect(exitSpr, _storeExitBtnRect, false, _storeExitBtnRect.HasPoint(_mousePos) ? new Color(1.1f, 1.1f, 1.1f) : Colors.White);
+        }
+
+        Texture2D coinLg = _assetMgr.GetTexture("coin_lg.png", StoreCatalog.StoreSheet);
+        if (coinLg != null)
+        {
+            float cSz = 20.0f * storeScale;
+            canvas.DrawTextureRect(coinLg, new Rect2(panelX + 192.0f * storeScale, panelY + 32.0f * storeScale, cSz, cSz), false);
+        }
+
+        Texture2D wingIcon = _assetMgr.GetTexture("angel_wings_inventory_icon.png", StoreCatalog.StoreSheet);
+        if (wingIcon != null)
+        {
+            float wW = 22.0f * storeScale;
+            float wH = 19.0f * storeScale;
+            canvas.DrawTextureRect(wingIcon, new Rect2(panelX + 191.0f * storeScale, panelY + 56.0f * storeScale, wW, wH), false);
+        }
+
+        StoreItem[] items = StoreCatalog.GetItems(_storeTab);
+        bool hasMultiple = items.Length > 1;
+        float arrowW = 24.0f * storeScale;
+        float arrowH = 38.0f * storeScale;
+        float arrowY = panelY + (panelH - arrowH) * 0.5f;
+        _storeLeftBtnRect = new Rect2(panelX - arrowW - 10.0f * storeScale, arrowY, arrowW, arrowH);
+        _storeRightBtnRect = new Rect2(panelX + panelW + 10.0f * storeScale, arrowY, arrowW, arrowH);
+
+        Texture2D leftSpr = _assetMgr.GetTexture("arrow_left.png", StoreCatalog.StoreSheet);
+        if (leftSpr != null)
+        {
+            Color lTint = !hasMultiple ? new Color(0.5f, 0.5f, 0.5f, 0.45f) : (_storeLeftBtnRect.HasPoint(_mousePos) ? new Color(1.12f, 1.12f, 1.12f) : Colors.White);
+            canvas.DrawTextureRect(leftSpr, _storeLeftBtnRect, false, lTint);
+        }
+
+        Texture2D rightSpr = _assetMgr.GetTexture("arrow_right.png", StoreCatalog.StoreSheet);
+        if (rightSpr != null)
+        {
+            Color rTint = !hasMultiple ? new Color(0.5f, 0.5f, 0.5f, 0.45f) : (_storeRightBtnRect.HasPoint(_mousePos) ? new Color(1.12f, 1.12f, 1.12f) : Colors.White);
+            canvas.DrawTextureRect(rightSpr, _storeRightBtnRect, false, rTint);
+        }
+
+        StoreItem item = StoreCatalog.GetItem(_storeTab, _storeItemIndex);
+        if (item == null)
+        {
+            return;
+        }
+
+        Texture2D itemSpr = _assetMgr.GetTexture(item.FrameName, item.SheetName);
+        if (itemSpr != null)
+        {
+            Vector2 rawSz = itemSpr.GetSize();
+            float maxW = 132.0f * storeScale;
+            float maxH = 92.0f * storeScale;
+            float fit = Mathf.Min(maxW / Mathf.Max(1.0f, rawSz.X), maxH / Mathf.Max(1.0f, rawSz.Y));
+            fit = Mathf.Min(fit, storeScale * 0.85f);
+            Vector2 drawSz = rawSz * fit;
+            Vector2 drawPos = new Vector2(panelX + (panelW - drawSz.X) * 0.5f, panelY + 96.0f * storeScale - drawSz.Y * 0.5f);
+            canvas.DrawTextureRect(itemSpr, new Rect2(drawPos, drawSz), false);
+
+            if (item.IsNew)
+            {
+                Texture2D newSpr = _assetMgr.GetTexture("new.png", StoreCatalog.StoreSheet);
+                if (newSpr != null)
+                {
+                    Vector2 nSz = newSpr.GetSize() * (storeScale * 0.75f);
+                    canvas.DrawTextureRect(newSpr, new Rect2(drawPos.X + drawSz.X - nSz.X * 0.4f, drawPos.Y - nSz.Y * 0.3f, nSz.X, nSz.Y), false);
+                }
+            }
+
+            if (item.Kind == StoreItemKind.Costume && _session.IsCostumeEquipped(item.Id))
+            {
+                Texture2D stampSpr = _assetMgr.GetTexture("equipped_stamp.png", StoreCatalog.StoreSheet);
+                if (stampSpr != null)
+                {
+                    Vector2 sSz = stampSpr.GetSize() * (storeScale * 0.55f);
+                    Vector2 sPos = new Vector2(panelX + (panelW - sSz.X) * 0.5f, panelY + 96.0f * storeScale - sSz.Y * 0.5f);
+                    canvas.DrawTextureRect(stampSpr, new Rect2(sPos, sSz), false);
+                }
+            }
+        }
+
+        bool unlocked = item.Kind == StoreItemKind.Costume && _session.IsCostumeUnlocked(item.Id);
+        bool equipped = item.Kind == StoreItemKind.Costume && _session.IsCostumeEquipped(item.Id);
+        StoreAction action = StoreCatalog.ResolveAction(item, _session.TotalCoins, unlocked, equipped);
+
+        string actionFrame = action switch
+        {
+            StoreAction.Equip => "equip_btn.png",
+            StoreAction.Unequip => "unequip_btn.png",
+            _ => item.ActionButtonFrame
+        };
+
+        float actW = 74.0f * storeScale;
+        float actH = 32.0f * storeScale;
+        _storeActionBtnRect = new Rect2(panelX + panelW - actW - 22.0f * storeScale, panelY + panelH - actH - 16.0f * storeScale, actW, actH);
+        Texture2D actSpr = _assetMgr.GetTexture(actionFrame, StoreCatalog.StoreSheet);
+        if (actSpr != null)
+        {
+            Color actTint = action == StoreAction.InsufficientFunds
+                ? new Color(0.55f, 0.55f, 0.55f, 0.85f)
+                : (_storeActionBtnRect.HasPoint(_mousePos) ? new Color(1.1f, 1.1f, 1.1f) : Colors.White);
+            canvas.DrawTextureRect(actSpr, _storeActionBtnRect, false, actTint);
+        }
+
+        if (item.Price > 0 && !unlocked)
+        {
+            Texture2D coinSm = _assetMgr.GetTexture("coin_sm.png", StoreCatalog.StoreSheet);
+            if (coinSm != null)
+            {
+                float smSz = 18.0f * storeScale;
+                canvas.DrawTextureRect(coinSm, new Rect2(panelX + 24.0f * storeScale, panelY + panelH - 40.0f * storeScale, smSz, smSz), false);
+            }
+        }
+    }
+
+    private void DrawStoreText(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe, Font hvdBig, Font hvdMed, Font crispUiFont)
+    {
+        ComputeStorePanelLayout(vpW, vpH, uiScale, safe, out float storeScale, out float panelX, out float panelY, out float panelW, out float panelH);
+
+        if (_session.TotalCoins != _cachedStoreCoins)
+        {
+            _cachedStoreCoins = _session.TotalCoins;
+            _cachedStoreCoinsStr = _cachedStoreCoins.ToString();
+        }
+        if (_session.WingsCount != _cachedStoreWings)
+        {
+            _cachedStoreWings = _session.WingsCount;
+            _cachedStoreWingsStr = _cachedStoreWings.ToString();
+        }
+
+        int walletFontSz = Mathf.Max(14, Mathf.RoundToInt(14.0f * storeScale));
+        canvas.DrawString(hvdMed, new Vector2(panelX + 218.0f * storeScale, panelY + 47.0f * storeScale), _cachedStoreCoinsStr, HorizontalAlignment.Left, -1.0f, walletFontSz, Colors.Gold);
+        canvas.DrawString(hvdMed, new Vector2(panelX + 218.0f * storeScale, panelY + 71.0f * storeScale), _cachedStoreWingsStr, HorizontalAlignment.Left, -1.0f, walletFontSz, Colors.White);
+
+        StoreItem[] items = StoreCatalog.GetItems(_storeTab);
+        int wrappedIdx = StoreCatalog.WrapIndex(_storeTab, _storeItemIndex);
+        if (_storeTab != _cachedStoreIndexTab || wrappedIdx != _cachedStoreIndexVal)
+        {
+            _cachedStoreIndexTab = _storeTab;
+            _cachedStoreIndexVal = wrappedIdx;
+            _cachedStoreIndexStr = $"{wrappedIdx + 1} / {items.Length}";
+        }
+
+        int idxFontSz = Mathf.Max(12, Mathf.RoundToInt(11.0f * storeScale));
+        canvas.DrawString(crispUiFont, new Vector2(panelX + 20.0f * storeScale, panelY + 26.0f * storeScale), _cachedStoreIndexStr, HorizontalAlignment.Left, -1.0f, idxFontSz, Colors.LightGray);
+
+        StoreItem item = StoreCatalog.GetItem(_storeTab, wrappedIdx);
+        if (item == null)
+        {
+            return;
+        }
+
+        float centerX = panelX + panelW * 0.5f;
+        int titleFontSz = Mathf.Max(18, Mathf.RoundToInt(18.0f * storeScale));
+        Vector2 titleSz = hvdBig.GetStringSize(item.Title, HorizontalAlignment.Left, -1.0f, titleFontSz);
+        canvas.DrawString(hvdBig, new Vector2(centerX - titleSz.X * 0.5f, panelY + 42.0f * storeScale), item.Title, HorizontalAlignment.Left, -1.0f, titleFontSz, Colors.Gold);
+
+        int descFontSz = Mathf.Max(13, Mathf.RoundToInt(11.0f * storeScale));
+        Vector2 descSz = crispUiFont.GetStringSize(item.Description, HorizontalAlignment.Left, -1.0f, descFontSz);
+        canvas.DrawString(crispUiFont, new Vector2(centerX - descSz.X * 0.5f, panelY + 162.0f * storeScale), item.Description, HorizontalAlignment.Left, -1.0f, descFontSz, Colors.White);
+
+        bool unlocked = item.Kind == StoreItemKind.Costume && _session.IsCostumeUnlocked(item.Id);
+        bool equipped = item.Kind == StoreItemKind.Costume && _session.IsCostumeEquipped(item.Id);
+
+        int priceFontSz = Mathf.Max(14, Mathf.RoundToInt(14.0f * storeScale));
+        if (item.Kind == StoreItemKind.CoinPack)
+        {
+            canvas.DrawString(hvdMed, new Vector2(panelX + 24.0f * storeScale, panelY + panelH - 24.0f * storeScale), "FREE PC PACK", HorizontalAlignment.Left, -1.0f, priceFontSz, Colors.LimeGreen);
+        }
+        else if (unlocked)
+        {
+            string statusText = equipped ? "EQUIPPED" : "OWNED";
+            Color statusColor = equipped ? Colors.LimeGreen : Colors.Gold;
+            canvas.DrawString(hvdMed, new Vector2(panelX + 24.0f * storeScale, panelY + panelH - 24.0f * storeScale), statusText, HorizontalAlignment.Left, -1.0f, priceFontSz, statusColor);
+        }
+        else
+        {
+            if (item.Price != _cachedStorePrice)
+            {
+                _cachedStorePrice = item.Price;
+                _cachedStorePriceStr = _cachedStorePrice.ToString();
+            }
+            Color priceColor = _session.TotalCoins >= item.Price ? Colors.Gold : Colors.OrangeRed;
+            canvas.DrawString(hvdMed, new Vector2(panelX + 48.0f * storeScale, panelY + panelH - 24.0f * storeScale), _cachedStorePriceStr, HorizontalAlignment.Left, -1.0f, priceFontSz, priceColor);
+        }
+
+        if (_storeFeedbackTimer > 0.0f && !string.IsNullOrEmpty(_storeFeedbackText))
+        {
+            int fbFontSz = Mathf.Max(14, Mathf.RoundToInt(26.0f * uiScale));
+            Vector2 fbSz = crispUiFont.GetStringSize(_storeFeedbackText, HorizontalAlignment.Left, -1.0f, fbFontSz);
+            float fbY = Mathf.Max(safe.Position.Y + 28.0f * uiScale, panelY - 34.0f * storeScale);
+            canvas.DrawString(crispUiFont, new Vector2(centerX - fbSz.X * 0.5f, fbY), _storeFeedbackText, HorizontalAlignment.Left, -1.0f, fbFontSz, _storeFeedbackColor);
+        }
+
+        int footerFontSz = Mathf.Max(12, Mathf.RoundToInt(22.0f * uiScale));
+        float footerY = Mathf.Min(safe.End.Y - 10.0f * uiScale, panelY + panelH + 42.0f * uiScale);
+        string storeHint = "[LEFT/RIGHT] Browse   |   [UP/DOWN] Tab   |   [SPACE] Buy/Equip   |   [ESC] Back";
+        Vector2 shSz = crispUiFont.GetStringSize(storeHint, HorizontalAlignment.Left, -1.0f, footerFontSz);
+        canvas.DrawString(crispUiFont, new Vector2(centerX - shSz.X * 0.5f + 1.5f * uiScale, footerY + 1.5f * uiScale), storeHint, HorizontalAlignment.Left, -1.0f, footerFontSz, new Color(0.0f, 0.0f, 0.0f, 0.75f));
+        canvas.DrawString(crispUiFont, new Vector2(centerX - shSz.X * 0.5f, footerY), storeHint, HorizontalAlignment.Left, -1.0f, footerFontSz, Colors.White);
     }
 }
