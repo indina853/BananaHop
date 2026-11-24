@@ -44,6 +44,7 @@ public sealed class Hero
     public bool PigIsJumping { get; private set; }
     public bool PigGrounded { get; private set; } = true;
     public bool PigJumpPressed { get; private set; }
+    public float PigCoyoteTimer { get; private set; }
     private float _pigJumpBufferTimer;
 
     public float MonkeyAltitude { get; private set; }
@@ -309,6 +310,15 @@ public sealed class Hero
         {
             AnimTimer = 0.0f;
             AnimFrame = (AnimFrame + 1) % 7;
+        }
+
+        if (PigGrounded)
+        {
+            PigCoyoteTimer = 0.08f;
+        }
+        else
+        {
+            PigCoyoteTimer = Mathf.Max(0.0f, PigCoyoteTimer - dt);
         }
 
         if (!PigGrounded)

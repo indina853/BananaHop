@@ -484,139 +484,149 @@ public partial class Main : Node2D
         }
         else if (_state == GameState.Playing)
         {
-            float speedMult = 1.0f + (_levelMgr.DifficultyLevel * 0.03f);
-            if (_hero.IsInvincible)
-            {
-                speedMult *= 1.25f;
-            }
-            _currentSpeed = _baseSpeed * speedMult;
-            UpdateParallax(dt, _currentSpeed);
-            _hero.Update(dt);
-
-            if (!_hero.IsCrashing)
-            {
-                _session.AddScore((int)(_currentSpeed * dt * 0.5f));
-                _session.UpdateComboTimer(dt);
-                _levelMgr.Update(dt, _currentSpeed);
-
-                _rollback.Push(new GameStateSnapshot(
-                    _clock.Ticks,
-                    _session.Score,
-                    _session.Coins,
-                    _session.Streak,
-                    _currentSpeed,
-                    _hero.PigAltitude,
-                    _hero.PigVy,
-                    _hero.PigGrounded,
-                    _hero.MonkeyAltitude,
-                    _hero.MonkeyVy,
-                    _hero.MonkeyGrounded,
-                    _hero.IsInvincible,
-                    _hero.InvincibleTimer
-                ));
-
-                Rect2 pigBox = _hero.GetPigRect();
-                Rect2 monkeyBox = _hero.GetMonkeyRect();
-
-                _spatialGrid.Clear();
-                for (int i = 0; i < _levelMgr.ActiveEntities.Count; i++)
-                {
-                    LevelItem ent = _levelMgr.ActiveEntities[i];
-                    if (ent.Collected || ent.Exploded)
-                    {
-                        continue;
-                    }
-
-                    Rect2 bounds = ent.IsObstacle
-                        ? _levelMgr.GetObstacleCollider(ent)
-                        : _levelMgr.GetPickupCollider(ent);
-                    _spatialGrid.Insert(ent, bounds);
-                }
-
-                _queryResults.Clear();
-                Rect2 playerArea = pigBox.Merge(monkeyBox);
-                _spatialGrid.Query(playerArea, _queryResults);
-
-                for (int i = 0; i < _queryResults.Count; i++)
-                {
-                    LevelItem ent = _queryResults[i];
-                    if (ent.Collected || ent.Exploded)
-                    {
-                        continue;
-                    }
-
-                    if (ent.IsObstacle)
-                    {
-                        Rect2 obsBox = _levelMgr.GetObstacleCollider(ent);
-                        bool collidesPig = pigBox.Intersects(obsBox);
-                        bool collidesMonkey = monkeyBox.Intersects(obsBox);
-
-                        if (collidesPig || collidesMonkey)
-                        {
-                            if (_hero.IsInvincible)
-                            {
-                                _levelMgr.ExplodeObstacle(ent);
-                                _session.AddScore(250);
-                            }
-                            else
-                            {
-                                _hero.Crash();
-                                _levelMgr.ExplodeObstacle(ent);
-                                break;
-                            }
-                        }
-                    }
-                    else if (ent.IsPickup)
-                    {
-                        Rect2 itemBox = _levelMgr.GetPickupCollider(ent);
-                        if (pigBox.Intersects(itemBox) || monkeyBox.Intersects(itemBox))
-                        {
-                            ent.Collected = true;
-                            string pType = (ent.Prefab ?? "").ToLowerInvariant();
-                            if (pType.Contains("banana"))
-                            {
-                                if (pType.Contains("ripe"))
-                                {
-                                    _session.AddScore(200);
-                                    _assetMgr.PlaySound("score_ring_ripe.wav");
-                                }
-                                else
-                                {
-                                    _session.AddScore(100);
-                                    _assetMgr.PlaySound("score_ring.wav");
-                                }
-                                _session.AddStreak();
-                            }
-                            else if (pType.Contains("coin"))
-                            {
-                                _session.AddCoin(1);
-                                _session.AddScore(50);
-                                _assetMgr.PlaySound("coin.wav");
-                            }
-                            else if (pType.Contains("pepper"))
-                            {
-                                _hero.MakeInvincible(8.0f);
-                                _session.AddScore(300);
-                                _assetMgr.PlaySound("score_ring_pepper.wav");
-                            }
-                        }
-                    }
-                }
-            }
-            else
-            {
-                _hero.Update(dt);
-                if (_hero.CrashTimer >= 1.8f)
-                {
-                    TriggerGameOver();
-                }
-            }
-
-            _telemetry.ActiveEntities = _levelMgr.ActiveEntities.Count;
-            _telemetry.ActiveParticles = _hero.DustParticles.Count + _hero.FlameParticles.Count;
+            _clock.Step(dt, FixedTick);
         }
 
         QueueRedraw();
+    }
+
+    private void FixedTick(float dt)
+    {
+        if (_state != GameState.Playing)
+        {
+            return;
+        }
+
+        float speedMult = 1.0f + (_levelMgr.DifficultyLevel * 0.03f);
+        if (_hero.IsInvincible)
+        {
+            speedMult *= 1.25f;
+        }
+        _currentSpeed = _baseSpeed * speedMult;
+        UpdateParallax(dt, _currentSpeed);
+        _hero.Update(dt);
+
+        if (!_hero.IsCrashing)
+        {
+            _session.AddScore((int)(_currentSpeed * dt * 0.5f));
+            _session.UpdateComboTimer(dt);
+            _levelMgr.Update(dt, _currentSpeed);
+
+            _rollback.Push(new GameStateSnapshot(
+                _clock.Ticks,
+                _session.Score,
+                _session.Coins,
+                _session.Streak,
+                _currentSpeed,
+                _hero.PigAltitude,
+                _hero.PigVy,
+                _hero.PigGrounded,
+                _hero.MonkeyAltitude,
+                _hero.MonkeyVy,
+                _hero.MonkeyGrounded,
+                _hero.IsInvincible,
+                _hero.InvincibleTimer
+            ));
+
+            Rect2 pigBox = _hero.GetPigRect();
+            Rect2 monkeyBox = _hero.GetMonkeyRect();
+
+            _spatialGrid.Clear();
+            for (int i = 0; i < _levelMgr.ActiveEntities.Count; i++)
+            {
+                LevelItem ent = _levelMgr.ActiveEntities[i];
+                if (ent.Collected || ent.Exploded)
+                {
+                    continue;
+                }
+
+                Rect2 bounds = ent.IsObstacle
+                    ? _levelMgr.GetObstacleCollider(ent)
+                    : _levelMgr.GetPickupCollider(ent);
+                _spatialGrid.Insert(ent, bounds);
+            }
+
+            _queryResults.Clear();
+            Rect2 playerArea = pigBox.Merge(monkeyBox);
+            _spatialGrid.Query(playerArea, _queryResults);
+
+            for (int i = 0; i < _queryResults.Count; i++)
+            {
+                LevelItem ent = _queryResults[i];
+                if (ent.Collected || ent.Exploded)
+                {
+                    continue;
+                }
+
+                if (ent.IsObstacle)
+                {
+                    Rect2 obsBox = _levelMgr.GetObstacleCollider(ent);
+                    bool collidesPig = pigBox.Intersects(obsBox);
+                    bool collidesMonkey = monkeyBox.Intersects(obsBox);
+
+                    if (collidesPig || collidesMonkey)
+                    {
+                        if (_hero.IsInvincible)
+                        {
+                            _levelMgr.ExplodeObstacle(ent);
+                            _session.AddScore(250);
+                        }
+                        else
+                        {
+                            _hero.Crash();
+                            _levelMgr.ExplodeObstacle(ent);
+                            break;
+                        }
+                    }
+                }
+                else if (ent.IsPickup)
+                {
+                    Rect2 itemBox = _levelMgr.GetPickupCollider(ent);
+                    if (pigBox.Intersects(itemBox) || monkeyBox.Intersects(itemBox))
+                    {
+                        ent.Collected = true;
+                        string pType = (ent.Prefab ?? "").ToLowerInvariant();
+                        if (pType.Contains("banana"))
+                        {
+                            if (pType.Contains("ripe"))
+                            {
+                                _session.AddScore(200);
+                                _assetMgr.PlaySound("score_ring_ripe.wav");
+                            }
+                            else
+                            {
+                                _session.AddScore(100);
+                                _assetMgr.PlaySound("score_ring.wav");
+                            }
+                            _session.AddStreak();
+                        }
+                        else if (pType.Contains("coin"))
+                        {
+                            _session.AddCoin(1);
+                            _session.AddScore(50);
+                            _assetMgr.PlaySound("coin.wav");
+                        }
+                        else if (pType.Contains("pepper"))
+                        {
+                            _hero.MakeInvincible(8.0f);
+                            _session.AddScore(300);
+                            _assetMgr.PlaySound("score_ring_pepper.wav");
+                        }
+                    }
+                }
+            }
+        }
+        else
+        {
+            _hero.Update(dt);
+            if (_hero.CrashTimer >= 1.8f)
+            {
+                TriggerGameOver();
+            }
+        }
+
+        _telemetry.ActiveEntities = _levelMgr.ActiveEntities.Count;
+        _telemetry.ActiveParticles = _hero.DustParticles.Count + _hero.FlameParticles.Count;
     }
 
     private void UpdateParallax(float dt, float speed)
