@@ -9,7 +9,12 @@ public sealed class GameSession
     public event Action<int> CoinsChanged;
     public event Action<int> StreakChanged;
 
+    private const float PixelsPerDistancePoint = 25.0f;
+
     public int Score { get; private set; }
+    public int DistanceScore { get; private set; }
+    public int BonusScore { get; private set; }
+    public float DistanceTraveled { get; private set; }
     public int HighScore { get; private set; }
     public int PreviousHighScore { get; private set; }
     public int Coins { get; private set; }
@@ -49,32 +54,61 @@ public sealed class GameSession
     public void ResetRun()
     {
         PreviousHighScore = HighScore;
+        DistanceTraveled = 0.0f;
+        DistanceScore = 0;
+        BonusScore = 0;
         Score = 0;
         Coins = 0;
         Streak = 0;
         LongestStreak = 0;
         ComboTimer = 0.0f;
+        ScoreChanged?.Invoke(0);
+        CoinsChanged?.Invoke(0);
+        StreakChanged?.Invoke(0);
         NotifyChanged();
     }
 
-    public int StreakMultiplier => Streak > 1 ? Math.Min(10, Streak) : 1;
+    public void AddDistance(float deltaPixels)
+    {
+        if (deltaPixels <= 0.0f)
+        {
+            return;
+        }
 
-    public void AddScore(int amount, bool applyStreak = false)
+        DistanceTraveled += deltaPixels;
+        int newDistanceScore = (int)(DistanceTraveled / PixelsPerDistancePoint);
+        if (newDistanceScore != DistanceScore)
+        {
+            DistanceScore = newDistanceScore;
+            RecalculateScore();
+        }
+    }
+
+    public void AddPickupBonus(int amount)
     {
         if (amount <= 0)
         {
             return;
         }
 
-        int finalAmount = applyStreak ? amount * StreakMultiplier : amount;
-        Score += finalAmount;
-        if (Score > HighScore)
-        {
-            HighScore = Score;
-        }
+        BonusScore += amount;
+        RecalculateScore();
+    }
 
-        ScoreChanged?.Invoke(Score);
-        NotifyChanged();
+    private void RecalculateScore()
+    {
+        int newScore = DistanceScore + BonusScore;
+        if (newScore != Score)
+        {
+            Score = newScore;
+            if (Score > HighScore)
+            {
+                HighScore = Score;
+            }
+
+            ScoreChanged?.Invoke(Score);
+            NotifyChanged();
+        }
     }
 
     public void AddCoin(int count = 1)
