@@ -27,6 +27,10 @@ public partial class Main : Node2D
     private readonly DebugOverlay _debugOverlay = new DebugOverlay();
     private readonly SpatialGrid _spatialGrid = new SpatialGrid();
     private readonly List<LevelItem> _queryResults = new List<LevelItem>(32);
+    private readonly InputBindingConfig _inputConfig = new InputBindingConfig();
+    private readonly InputRouter _inputRouter = new InputRouter();
+    private bool _isListeningForInput;
+    private Rect2 _keybindBtnRect;
 
     private IPlatformServices _platform;
     private SeasonType _season;
@@ -77,6 +81,7 @@ public partial class Main : Node2D
         _platform.Authenticate(null);
 
         _season = SeasonalResolver.GetCurrentSeason();
+        _inputConfig.Load();
 
         _assetMgr = new AssetManager(this);
         _levelMgr = new LevelManager(_assetMgr);
@@ -139,6 +144,8 @@ public partial class Main : Node2D
     private void StartMenu()
     {
         _state = GameState.Menu;
+        _isListeningForInput = false;
+        _inputRouter.Reset();
         _mouseInactiveTimer = 0.0f;
         if (Input.MouseMode != Input.MouseModeEnum.Visible)
         {
@@ -150,6 +157,8 @@ public partial class Main : Node2D
     private void StartGame()
     {
         _state = GameState.Playing;
+        _isListeningForInput = false;
+        _inputRouter.Reset();
         _score = 0;
         _streak = 0;
         _longestStreak = 0;
@@ -806,7 +815,7 @@ public partial class Main : Node2D
         Vector2 t2Sz = hvdMed.GetStringSize(sub, HorizontalAlignment.Left, -1.0f, 22);
         DrawString(hvdMed, new Vector2(cx - t2Sz.X * 0.5f, 72.0f), sub, HorizontalAlignment.Left, -1.0f, 22, Colors.White);
 
-        _playBtnRect = new Rect2(cx - 70.0f, 102.0f, 140.0f, 78.0f);
+        _playBtnRect = new Rect2(cx - 70.0f, 96.0f, 140.0f, 78.0f);
         Texture2D playSpr = _assetMgr.GetTexture("play_btn.png", "menus/ui_sprite_sheet.kss");
         if (playSpr != null)
         {
@@ -814,12 +823,27 @@ public partial class Main : Node2D
         }
 
         Font tek = _assetMgr.GetFont("tekton_17");
-        string hint1 = "[A] / Click Left: Baby Monkey Jump";
-        string hint2 = "[D] / Space / Click Right: Pig Jump";
+
+        _keybindBtnRect = new Rect2(cx - 110.0f, 184.0f, 220.0f, 34.0f);
+        Color btnBg = _isListeningForInput ? new Color(0.35f, 0.22f, 0.1f) : new Color(0.18f, 0.12f, 0.08f);
+        Color btnBorder = _isListeningForInput ? Colors.Yellow : Colors.Gold;
+        DrawRect(_keybindBtnRect, btnBg, true);
+        DrawRect(_keybindBtnRect, btnBorder, false, 2.0f);
+
+        string bindText = _isListeningForInput
+            ? "PRESS ANY KEY..."
+            : $"JUMP KEY: [{_inputConfig.GetPrimaryJumpKeyName()}]";
+
+        Vector2 bSz = tek.GetStringSize(bindText, HorizontalAlignment.Left, -1.0f, 17);
+        Color textCol = _isListeningForInput ? Colors.Yellow : Colors.White;
+        DrawString(tek, new Vector2(_keybindBtnRect.Position.X + (_keybindBtnRect.Size.X - bSz.X) * 0.5f, _keybindBtnRect.Position.Y + 23.0f), bindText, HorizontalAlignment.Left, -1.0f, 17, textCol);
+
+        string hint1 = $"[{_inputConfig.GetPrimaryJumpKeyName()}]: Jump (Double Jump in air)";
+        string hint2 = "[A] / [D]: Independent Monkey / Pig Jumps";
         Vector2 h1Sz = tek.GetStringSize(hint1, HorizontalAlignment.Left, -1.0f, 17);
         Vector2 h2Sz = tek.GetStringSize(hint2, HorizontalAlignment.Left, -1.0f, 17);
-        DrawString(tek, new Vector2(cx - h1Sz.X * 0.5f, 250.0f), hint1, HorizontalAlignment.Left, -1.0f, 17, Colors.White);
-        DrawString(tek, new Vector2(cx - h2Sz.X * 0.5f, 272.0f), hint2, HorizontalAlignment.Left, -1.0f, 17, Colors.White);
+        DrawString(tek, new Vector2(cx - h1Sz.X * 0.5f, 245.0f), hint1, HorizontalAlignment.Left, -1.0f, 17, Colors.White);
+        DrawString(tek, new Vector2(cx - h2Sz.X * 0.5f, 268.0f), hint2, HorizontalAlignment.Left, -1.0f, 17, Colors.White);
 
         if (_highScore > 0)
         {
