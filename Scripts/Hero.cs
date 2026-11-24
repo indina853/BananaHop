@@ -80,6 +80,26 @@ public sealed class Hero
     public float InvincibleTimer { get; private set; }
     public List<Particle> FlameParticles { get; } = new List<Particle>(64);
 
+    public static readonly string[] PigRunFrames =
+    {
+        "pig_run_1.png", "pig_run_2.png", "pig_run_3.png", "pig_run_4.png", "pig_run_5.png", "pig_run_6.png", "pig_run_7.png"
+    };
+
+    public static readonly string[] MonkeyRideFrames =
+    {
+        "monkey_ride_1.png", "monkey_ride_2.png", "monkey_ride_3.png", "monkey_ride_4.png", "monkey_ride_5.png", "monkey_ride_6.png", "monkey_ride_7.png"
+    };
+
+    public static readonly string[] MonkeyJumpFrames =
+    {
+        "monkey_jump_1.png", "monkey_jump_2.png", "monkey_jump_3.png", "monkey_jump_4.png", "monkey_jump_5.png"
+    };
+
+    public static readonly string[] MonkeyBounceFrames =
+    {
+        "monkey_bounce_1.png", "monkey_bounce_2.png", "monkey_bounce_3.png", "monkey_bounce_4.png", "monkey_bounce_5.png"
+    };
+
     public Hero(AssetManager assetMgr)
     {
         _assetMgr = assetMgr;
@@ -476,7 +496,7 @@ public sealed class Hero
             }
             else
             {
-                pFrame = $"pig_run_{AnimFrame + 1}.png";
+                pFrame = PigRunFrames[Mathf.Clamp(AnimFrame, 0, 6)];
             }
 
             Texture2D pSpr = _assetMgr.GetTexture(pFrame, "pig_frames.kss");
@@ -490,7 +510,7 @@ public sealed class Hero
             if (!MonkeyGrounded)
             {
                 int mNum = Mathf.Clamp((int)(5.0f - (MonkeyVy + 400.0f) / 200.0f), 1, 5);
-                mFrame = $"monkey_jump_{mNum}.png";
+                mFrame = MonkeyJumpFrames[mNum - 1];
             }
             else if (!PigGrounded)
             {
@@ -498,11 +518,11 @@ public sealed class Hero
             }
             else if (MonkeyBouncing)
             {
-                mFrame = $"monkey_bounce_{BounceFrameIdx + 1}.png";
+                mFrame = MonkeyBounceFrames[Mathf.Clamp(BounceFrameIdx, 0, 4)];
             }
             else
             {
-                mFrame = $"monkey_ride_{AnimFrame + 1}.png";
+                mFrame = MonkeyRideFrames[Mathf.Clamp(AnimFrame, 0, 6)];
             }
 
             string preferredHeroSheet = SeasonalResolver.GetSeasonalHeroSheet(Season);

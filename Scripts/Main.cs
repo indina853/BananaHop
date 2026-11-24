@@ -78,6 +78,18 @@ public partial class Main : Node2D
     private bool _isMouseDown;
     private int _pauseMenuIndex;
 
+    private int _cachedScore = -1;
+    private string _cachedScoreStr = "SCORE: 0";
+    private Vector2 _cachedScoreSz;
+    private int _cachedCoins = -1;
+    private string _cachedCoinsStr = "0";
+    private int _cachedStreak = -1;
+    private string _cachedStreakStr = "";
+    private Vector2 _cachedStreakSz;
+    private int _cachedHighScore = -1;
+    private string _cachedHighScoreStr = "";
+    private Vector2 _cachedHighScoreSz;
+
     private readonly string _saveFilePath = "user://save_data.json";
 
     public override void _Ready()
@@ -906,9 +918,13 @@ public partial class Main : Node2D
 
         if (_session.HighScore > 0)
         {
-            string hs = $"BEST SCORE: {_session.HighScore}";
-            Vector2 hsSz = tek.GetStringSize(hs, HorizontalAlignment.Left, -1.0f, 17);
-            DrawString(tek, new Vector2(viewW - hsSz.X - 16.0f, 26.0f), hs, HorizontalAlignment.Left, -1.0f, 17, Colors.Yellow);
+            if (_session.HighScore != _cachedHighScore)
+            {
+                _cachedHighScore = _session.HighScore;
+                _cachedHighScoreStr = $"BEST SCORE: {_cachedHighScore}";
+                _cachedHighScoreSz = tek.GetStringSize(_cachedHighScoreStr, HorizontalAlignment.Left, -1.0f, 17);
+            }
+            DrawString(tek, new Vector2(viewW - _cachedHighScoreSz.X - 16.0f, 26.0f), _cachedHighScoreStr, HorizontalAlignment.Left, -1.0f, 17, Colors.Yellow);
         }
 
         _keybindBtnRect = new Rect2(cx - 100.0f, 248.0f, 200.0f, 28.0f);
