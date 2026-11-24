@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace BabyMonkey;
 
@@ -10,6 +11,11 @@ public sealed class GameSession
     public event Action<int> StreakChanged;
 
     private const float PixelsPerDistancePoint = 25.0f;
+
+    private readonly HashSet<string> _unlockedCostumes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        StoreCatalog.DefaultCostumeId
+    };
 
     public int Score { get; private set; }
     public int DistanceScore { get; private set; }
@@ -23,24 +29,78 @@ public sealed class GameSession
     public int LongestStreak { get; private set; }
     public int RecordStreak { get; private set; }
     public int WingsCount { get; private set; }
+    public int RevivesUsedThisRun { get; private set; }
     public float ComboTimer { get; private set; }
+    public string EquippedCostumeId { get; private set; } = StoreCatalog.DefaultCostumeId;
+    public IReadOnlyCollection<string> UnlockedCostumes => _unlockedCostumes;
 
     public bool IsNewHighScore => Score > PreviousHighScore && Score > 0;
     public string RankText => IsNewHighScore ? "1st" : "2nd";
 
-    public void SetSavedStats(int highScore, int totalCoins, int wingsCount = 0, int recordStreak = 0)
+    public void SetSavedStats(
+        int highScore,
+        int totalCoins,
+        int wingsCount = 0,
+        int recordStreak = 0,
+        IEnumerable<string> unlockedCostumes = null,
+        string equippedCostumeId = null)
     {
-        HighScore = highScore;
-        PreviousHighScore = highScore;
-        TotalCoins = totalCoins;
-        WingsCount = wingsCount;
-        RecordStreak = recordStreak;
+        HighScore = Math.Max(0, highScore);
+        PreviousHighScore = HighScore;
+        TotalCoins = Math.Max(0, totalCoins);
+        WingsCount = Math.Max(0, wingsCount);
+        RecordStreak = Math.Max(0, recordStreak);
+
+        _unlockedCostumes.Clear();
+        _unlockedCostumes.Add(StoreCatalog.DefaultCostumeId);
+        if (unlockedCostumes != null)
+        {
+            foreach (string costumeId in unlockedCostumes)
+            {
+                if (StoreCatalog.IsValidCostumeId(costumeId))
+                {
+                    _unlockedCostumes.Add(costumeId.ToLowerInvariant());
+                }
+            }
+        }
+
+        if (!string.IsNullOrEmpty(equippedCostumeId) &&
+            StoreCatalog.IsValidCostumeId(equippedCostumeId) &&
+            _unlockedCostumes.Contains(equippedCostumeId))
+        {
+            EquippedCostumeId = equippedCostumeId.ToLowerInvariant();
+        }
+        else
+        {
+            EquippedCostumeId = StoreCatalog.DefaultCostumeId;
+        }
+
         NotifyChanged();
     }
 
-    public bool TryBuyWings(int cost = 50)
+    public bool IsCostumeUnlocked(string costumeId)
     {
-        if (TotalCoins < cost)
+        if (string.IsNullOrEmpty(costumeId))
+        {
+            return false;
+        }
+
+        return _unlockedCostumes.Contains(costumeId);
+    }
+
+    public bool IsCostumeEquipped(string costumeId)
+    {
+        if (string.IsNullOrEmpty(costumeId))
+        {
+            return false;
+        }
+
+        return string.Equals(EquippedCostumeId, costumeId, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public bool TryBuyWings(int cost = StoreCatalog.AngelWingsPrice)
+    {
+        if (cost < 0 || TotalCoins < cost)
         {
             return false;
         }
@@ -49,6 +109,81 @@ public sealed class GameSession
         WingsCount++;
         NotifyChanged();
         return true;
+    }
+
+    public bool TryUseWings()
+    {
+        if (WingsCount <= 0)
+        {
+            return false;
+        }
+
+        WingsCount--;
+        RevivesUsedThisRun++;
+        NotifyChanged();
+        return true;
+    }
+
+    public bool TryBuyCostume(string costumeId, int cost)
+    {
+        if (!StoreCatalog.IsValidCostumeId(costumeId) || cost < 0)
+        {
+            return false;
+        }
+
+        if (_unlockedCostumes.Contains(costumeId) || TotalCoins < cost)
+        {
+            return false;
+        }
+
+        string normalized = costumeId.ToLowerInvariant();
+        TotalCoins -= cost;
+        _unlockedCostumes.Add(normalized);
+        EquippedCostumeId = normalized;
+        NotifyChanged();
+        return true;
+    }
+
+    public bool TryEquipCostume(string costumeId)
+    {
+        if (string.IsNullOrEmpty(costumeId) ||
+            string.Equals(costumeId, StoreCatalog.DefaultCostumeId, StringComparison.OrdinalIgnoreCase))
+        {
+            EquippedCostumeId = StoreCatalog.DefaultCostumeId;
+            NotifyChanged();
+            return true;
+        }
+
+        if (!_unlockedCostumes.Contains(costumeId))
+        {
+            return false;
+        }
+
+        EquippedCostumeId = costumeId.ToLowerInvariant();
+        NotifyChanged();
+        return true;
+    }
+
+    public void UnequipCostume()
+    {
+        if (string.Equals(EquippedCostumeId, StoreCatalog.DefaultCostumeId, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        EquippedCostumeId = StoreCatalog.DefaultCostumeId;
+        NotifyChanged();
+    }
+
+    public void AddTotalCoins(int amount)
+    {
+        if (amount <= 0)
+        {
+            return;
+        }
+
+        TotalCoins += amount;
+        NotifyChanged();
     }
 
     public void ResetRun()
@@ -61,6 +196,7 @@ public sealed class GameSession
         Coins = 0;
         Streak = 0;
         LongestStreak = 0;
+        RevivesUsedThisRun = 0;
         ComboTimer = 0.0f;
         ScoreChanged?.Invoke(0);
         CoinsChanged?.Invoke(0);
