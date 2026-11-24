@@ -109,17 +109,14 @@ public class AssetManager
                         Font font = GD.Load<Font>(resPath);
                         if (font != null)
                         {
-                            if (font is FontFile fontFile)
+                            if (font is FontFile fontFile && !fontPath.EndsWith(".fnt", StringComparison.OrdinalIgnoreCase))
                             {
                                 fontFile.GenerateMipmaps = true;
                                 fontFile.Antialiasing = TextServer.FontAntialiasing.Gray;
                                 fontFile.SubpixelPositioning = TextServer.SubpixelPositioning.Auto;
-                                if (!fontPath.EndsWith(".fnt", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    fontFile.MultichannelSignedDistanceField = true;
-                                    fontFile.MsdfSize = 48;
-                                    fontFile.MsdfPixelRange = 8;
-                                }
+                                fontFile.MultichannelSignedDistanceField = true;
+                                fontFile.MsdfSize = 48;
+                                fontFile.MsdfPixelRange = 8;
                             }
 
                             string nameNoExt = Path.GetFileNameWithoutExtension(fontPath);
