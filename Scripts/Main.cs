@@ -80,6 +80,7 @@ public partial class Main : Node2D
 
     private bool _smartControlledPig;
     private bool _smartControlledMonkey;
+    private bool _isExiting;
 
     private Rect2 _playBtnRect;
     private Rect2 _replayBtnRect;
@@ -188,6 +189,7 @@ public partial class Main : Node2D
 
     public override void _Ready()
     {
+        GetTree().AutoAcceptQuit = false;
         if (DisplayServer.GetName() != "headless")
         {
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.Fullscreen);
@@ -241,7 +243,7 @@ public partial class Main : Node2D
         _hudTextCanvas = new CanvasDrawProxy
         {
             Name = "HudTextCanvas",
-            TextureFilter = TextureFilterEnum.LinearWithMipmaps
+            TextureFilter = TextureFilterEnum.LinearWithMipmapsAnisotropic
         };
         _hudTextCanvas.SetDrawCallback(DrawHudTextLayer);
         AddChild(_hudTextCanvas);
@@ -253,6 +255,34 @@ public partial class Main : Node2D
         _loadingTimer = 0.0f;
 
         GameLog.Info("Main", $"Initialized with Season: {_season}, Costume: {_session.EquippedCostumeId}, Quality: {_quality.CurrentTier}");
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationWMCloseRequest || what == NotificationCrash)
+        {
+            QuitApplication();
+        }
+        else if (what == NotificationExitTree && !_isExiting)
+        {
+            _isExiting = true;
+            SaveGameData();
+            _assetMgr?.StopAllAudio();
+        }
+    }
+
+    private void QuitApplication()
+    {
+        if (_isExiting)
+        {
+            return;
+        }
+
+        _isExiting = true;
+        SaveGameData();
+        _inputConfig.Save();
+        _assetMgr?.StopAllAudio();
+        GetTree()?.Quit();
     }
 
     private void OnJoyConnectionChanged(long device, bool connected)
@@ -778,6 +808,10 @@ public partial class Main : Node2D
                 else if (_state == GameState.GameOver && keyEvent.Keycode == Key.Escape)
                 {
                     StartMenu();
+                }
+                else if (_state == GameState.Menu && keyEvent.Keycode == Key.Escape)
+                {
+                    QuitApplication();
                 }
             }
             else if (_state == GameState.Paused)
@@ -1636,74 +1670,74 @@ public partial class Main : Node2D
         canvas.DrawRect(new Rect2(0.0f, 0.0f, viewW, groundY + 4.0f), new Color(119.0f / 255.0f, 166.0f / 255.0f, 184.0f / 255.0f));
         canvas.DrawRect(new Rect2(0.0f, groundY, viewW, Mathf.Max(0.0f, viewH - groundY)), new Color(85.0f / 255.0f, 110.0f / 255.0f, 59.0f / 255.0f));
 
-        Texture2D sky = _assetMgr.GetTexture("sky.png", "map_images.kss");
-        if (sky != null)
+        SpriteFrameData sky = _assetMgr.GetFrame("sky.png", "map_images.kss");
+        if (sky?.Texture != null)
         {
             float sx = 0.0f;
-            float sw = sky.GetWidth();
+            Vector2 skySz = sky.DrawSize;
             while (sx < viewW)
             {
-                canvas.DrawTexture(sky, new Vector2(sx, skyTopY));
-                sx += sw;
+                canvas.DrawTextureRect(sky.Texture, new Rect2(new Vector2(sx, skyTopY), skySz), false);
+                sx += skySz.X;
             }
         }
 
         if (_quality.EnableFullParallax)
         {
             float bgM = LerpWrapped(_prevBgXMountains, _bgXMountains, alpha, 480.0f);
-            Texture2D mountains = _assetMgr.GetTexture("mountains.png", "map_images.kss");
-            if (mountains != null)
+            SpriteFrameData mountains = _assetMgr.GetFrame("mountains.png", "map_images.kss");
+            if (mountains?.Texture != null)
             {
                 float mx = -bgM;
                 float my = groundY - 180.0f;
-                float mw = mountains.GetWidth();
+                Vector2 mSz = mountains.DrawSize;
                 while (mx < viewW)
                 {
-                    canvas.DrawTexture(mountains, new Vector2(mx, my));
-                    mx += mw;
+                    canvas.DrawTextureRect(mountains.Texture, new Rect2(new Vector2(mx, my), mSz), false);
+                    mx += mSz.X;
                 }
             }
 
             float bgH = LerpWrapped(_prevBgXHills, _bgXHills, alpha, 480.0f);
-            Texture2D hills = _assetMgr.GetTexture("hills.png", "map_images.kss");
-            if (hills != null)
+            SpriteFrameData hills = _assetMgr.GetFrame("hills.png", "map_images.kss");
+            if (hills?.Texture != null)
             {
                 float hx = -bgH;
                 float hy = groundY - 140.0f;
-                float hw = hills.GetWidth();
+                Vector2 hSz = hills.DrawSize;
                 while (hx < viewW)
                 {
-                    canvas.DrawTexture(hills, new Vector2(hx, hy));
-                    hx += hw;
+                    canvas.DrawTextureRect(hills.Texture, new Rect2(new Vector2(hx, hy), hSz), false);
+                    hx += hSz.X;
                 }
             }
 
             float bgT = LerpWrapped(_prevBgXTrees, _bgXTrees, alpha, 480.0f);
-            Texture2D trees = _assetMgr.GetTexture("trees.png", "map_images.kss");
-            if (trees != null)
+            SpriteFrameData trees = _assetMgr.GetFrame("trees.png", "map_images.kss");
+            if (trees?.Texture != null)
             {
                 float tx = -bgT;
                 float ty = groundY - 140.0f;
-                float tw = trees.GetWidth();
+                Vector2 tSz = trees.DrawSize;
                 while (tx < viewW)
                 {
-                    canvas.DrawTexture(trees, new Vector2(tx, ty));
-                    tx += tw;
+                    canvas.DrawTextureRect(trees.Texture, new Rect2(new Vector2(tx, ty), tSz), false);
+                    tx += tSz.X;
                 }
             }
         }
 
         float bgG = LerpWrapped(_prevBgXGrass, _bgXGrass, alpha, 480.0f);
-        Texture2D terrain = _assetMgr.GetTexture("grass_terrain.png", "map_images.kss");
-        if (terrain != null)
+        SpriteFrameData terrain = _assetMgr.GetFrame("grass_terrain.png", "map_images.kss");
+        if (terrain?.Texture != null)
         {
             float gx = -bgG;
             float gy = groundY - 3.0f;
-            float gw = terrain.GetWidth();
+            Vector2 gSz = terrain.DrawSize;
             while (gx < viewW)
             {
-                canvas.DrawTexture(terrain, new Vector2(gx, gy));
-                gx += gw;
+                canvas.DrawTextureRect(terrain.Texture, new Rect2(new Vector2(gx, gy), gSz), false);
+                gx += gSz.X;
             }
         }
     }
@@ -1712,16 +1746,16 @@ public partial class Main : Node2D
     {
         float groundY = _currentGroundY;
         float bgG = LerpWrapped(_prevBgXGrass, _bgXGrass, alpha, 480.0f);
-        Texture2D fgGrass = _assetMgr.GetTexture("grass_texture.png", "map_images.kss");
-        if (fgGrass != null)
+        SpriteFrameData fgGrass = _assetMgr.GetFrame("grass_texture.png", "map_images.kss");
+        if (fgGrass?.Texture != null)
         {
             float gx = -bgG;
             float gy = groundY - 2.0f;
-            float gw = fgGrass.GetWidth();
+            Vector2 fgSz = fgGrass.DrawSize;
             while (gx < viewW)
             {
-                canvas.DrawTexture(fgGrass, new Vector2(gx, gy));
-                gx += gw;
+                canvas.DrawTextureRect(fgGrass.Texture, new Rect2(new Vector2(gx, gy), fgSz), false);
+                gx += fgSz.X;
             }
         }
     }
@@ -1744,37 +1778,39 @@ public partial class Main : Node2D
             float monkeyMenuX = pigMenuX - 23.0f;
             int frameIdx = _menuAnimFrame % 7;
 
-            Texture2D pigSh = _assetMgr.GetTexture("shadow_pig.png", "pig_frames.kss");
-            if (pigSh != null)
+            SpriteFrameData pigSh = _assetMgr.GetFrame("shadow_pig.png", "pig_frames.kss");
+            if (pigSh?.Texture != null)
             {
-                Vector2 shSz = pigSh.GetSize();
-                canvas.DrawTexture(pigSh, new Vector2(pigMenuX - shSz.X * 0.5f, groundY - shSz.Y * 0.5f));
+                Vector2 shSz = pigSh.DrawSize;
+                canvas.DrawTextureRect(pigSh.Texture, new Rect2(new Vector2(pigMenuX - shSz.X * 0.5f, groundY - shSz.Y * 0.5f), shSz), false);
             }
 
-            Texture2D pigSpr = _assetMgr.GetTexture(Hero.PigRunFrames[frameIdx], "pig_frames.kss");
-            if (pigSpr != null)
+            SpriteFrameData pigSpr = _assetMgr.GetFrame(Hero.PigRunFrames[frameIdx], "pig_frames.kss");
+            if (pigSpr?.Texture != null)
             {
-                Vector2 pos = new Vector2(pigMenuX - pigSpr.GetWidth() * 0.5f, groundY - pigSpr.GetHeight());
-                canvas.DrawTexture(pigSpr, pos);
+                Vector2 pSz = pigSpr.DrawSize;
+                Vector2 pos = new Vector2(pigMenuX - pSz.X * 0.5f, groundY - pSz.Y);
+                canvas.DrawTextureRect(pigSpr.Texture, new Rect2(pos, pSz), false);
                 string pigCostumeFrame = Hero.GetPigRunCostumeFrame(_season, frameIdx);
                 if (pigCostumeFrame != null)
                 {
                     SpriteFrameData pigCostume = _assetMgr.GetFrame(pigCostumeFrame, SeasonalResolver.GetSeasonalPigSheet(_season));
-                    Hero.DrawCostumeOverlay(canvas, pos, pigSpr.GetSize(), pigCostume);
+                    Hero.DrawCostumeOverlay(canvas, pos, pSz, pigCostume);
                 }
             }
 
             string mFrame = Hero.MonkeyRideFrames[frameIdx];
-            Texture2D monkeySpr = _assetMgr.GetTexture(mFrame, "monkey_frames_iphone.kss");
-            if (monkeySpr != null)
+            SpriteFrameData monkeySpr = _assetMgr.GetFrame(mFrame, "monkey_frames_iphone.kss");
+            if (monkeySpr?.Texture != null)
             {
-                Vector2 pos = new Vector2(monkeyMenuX - monkeySpr.GetWidth() * 0.5f, (groundY - 42.0f) - monkeySpr.GetHeight());
-                canvas.DrawTexture(monkeySpr, pos);
+                Vector2 mSz = monkeySpr.DrawSize;
+                Vector2 pos = new Vector2(monkeyMenuX - mSz.X * 0.5f, (groundY - 42.0f) - mSz.Y);
+                canvas.DrawTextureRect(monkeySpr.Texture, new Rect2(pos, mSz), false);
                 string monkeyCostumeFrame = Hero.GetMonkeyRideCostumeFrame(_season, frameIdx);
                 if (monkeyCostumeFrame != null)
                 {
                     SpriteFrameData monkeyCostume = _assetMgr.GetFrame(monkeyCostumeFrame, SeasonalResolver.GetSeasonalHeroSheet(_season));
-                    Hero.DrawCostumeOverlay(canvas, pos, monkeySpr.GetSize(), monkeyCostume);
+                    Hero.DrawCostumeOverlay(canvas, pos, mSz, monkeyCostume);
                 }
             }
 
@@ -1910,20 +1946,20 @@ public partial class Main : Node2D
                 canvas.DrawTextureRect(bgPopup, new Rect2(boardX, boardY, boardW, boardH), false);
             }
 
-            Texture2D reasonSpr = _assetMgr.GetTexture("monkey_crashed_game_over_text.png", "menus/ui_sprite_sheet.kss");
-            if (reasonSpr != null)
+            SpriteFrameData reasonSpr = _assetMgr.GetFrame("monkey_crashed_game_over_text.png", "menus/ui_sprite_sheet.kss");
+            if (reasonSpr?.Texture != null)
             {
-                Vector2 rSz = reasonSpr.GetSize() * boardScale;
+                Vector2 rSz = reasonSpr.DrawSize * boardScale;
                 Vector2 rPos = new Vector2(boardX + 350.0f * boardScale - rSz.X * 0.5f, boardY + 68.0f * boardScale);
-                canvas.DrawTextureRect(reasonSpr, new Rect2(rPos, rSz), false);
+                canvas.DrawTextureRect(reasonSpr.Texture, new Rect2(rPos, rSz), false);
             }
 
-            Texture2D contSpr = _assetMgr.GetTexture("continue_your_game_text.png", "menus/ui_sprite_sheet.kss");
-            if (contSpr != null)
+            SpriteFrameData contSpr = _assetMgr.GetFrame("continue_your_game_text.png", "menus/ui_sprite_sheet.kss");
+            if (contSpr?.Texture != null)
             {
-                Vector2 cSz = contSpr.GetSize() * boardScale;
+                Vector2 cSz = contSpr.DrawSize * boardScale;
                 Vector2 cPos = new Vector2(boardX + 350.0f * boardScale - cSz.X * 0.5f, boardY + 110.0f * boardScale);
-                canvas.DrawTextureRect(contSpr, new Rect2(cPos, cSz), false);
+                canvas.DrawTextureRect(contSpr.Texture, new Rect2(cPos, cSz), false);
             }
 
             string wingsBtnFrame = _session.WingsCount > 0 ? "game_over_use_wings_btn.png" : "game_over_buy_wings_btn.png";
@@ -2114,7 +2150,7 @@ public partial class Main : Node2D
             if (primaryKey != _cachedHintKey || string.IsNullOrEmpty(_cachedHintText))
             {
                 _cachedHintKey = primaryKey;
-                _cachedHintText = $"[A]/[Left]: Monkey   |   [D]/[Right]: Pig   |   [{_inputConfig.GetPrimaryJumpKeyName()}]/Click: Smart Jump   |   [S] Store   |   [K] Remap   |   [R] Reset   |   [F11] Window";
+                _cachedHintText = $"[A]/[Left]: Monkey   |   [D]/[Right]: Pig   |   [{_inputConfig.GetPrimaryJumpKeyName()}]/Click: Smart Jump   |   [S] Store   |   [K] Remap   |   [R] Reset   |   [F11] Window   |   [ESC] Quit";
             }
 
             int hintFontSz = Mathf.Max(14, Mathf.RoundToInt(24.0f * uiScale));
@@ -2415,36 +2451,36 @@ public partial class Main : Node2D
             return;
         }
 
-        Texture2D itemSpr = _assetMgr.GetTexture(item.FrameName, item.SheetName);
-        if (itemSpr != null)
+        SpriteFrameData itemSpr = _assetMgr.GetFrame(item.FrameName, item.SheetName);
+        if (itemSpr?.Texture != null)
         {
-            Vector2 rawSz = itemSpr.GetSize();
+            Vector2 rawSz = itemSpr.DrawSize;
             float maxW = 136.0f * storeScale;
             float maxH = 78.0f * storeScale;
             float fit = Mathf.Min(maxW / Mathf.Max(1.0f, rawSz.X), maxH / Mathf.Max(1.0f, rawSz.Y));
             fit = Mathf.Min(fit, storeScale * 0.82f);
             Vector2 drawSz = rawSz * fit;
             Vector2 drawPos = new Vector2(panelX + (panelW - drawSz.X) * 0.5f, panelY + 102.0f * storeScale - drawSz.Y * 0.5f);
-            canvas.DrawTextureRect(itemSpr, new Rect2(drawPos, drawSz), false);
+            canvas.DrawTextureRect(itemSpr.Texture, new Rect2(drawPos, drawSz), false);
 
             if (item.IsNew)
             {
-                Texture2D newSpr = _assetMgr.GetTexture("new.png", StoreCatalog.StoreSheet);
-                if (newSpr != null)
+                SpriteFrameData newSpr = _assetMgr.GetFrame("new.png", StoreCatalog.StoreSheet);
+                if (newSpr?.Texture != null)
                 {
-                    Vector2 nSz = newSpr.GetSize() * (storeScale * 0.75f);
-                    canvas.DrawTextureRect(newSpr, new Rect2(drawPos.X + drawSz.X - nSz.X * 0.35f, drawPos.Y - nSz.Y * 0.25f, nSz.X, nSz.Y), false);
+                    Vector2 nSz = newSpr.DrawSize * (storeScale * 0.75f);
+                    canvas.DrawTextureRect(newSpr.Texture, new Rect2(drawPos.X + drawSz.X - nSz.X * 0.35f, drawPos.Y - nSz.Y * 0.25f, nSz.X, nSz.Y), false);
                 }
             }
 
             if (item.Kind == StoreItemKind.Costume && _session.IsCostumeEquipped(item.Id))
             {
-                Texture2D stampSpr = _assetMgr.GetTexture("equipped_stamp.png", StoreCatalog.StoreSheet);
-                if (stampSpr != null)
+                SpriteFrameData stampSpr = _assetMgr.GetFrame("equipped_stamp.png", StoreCatalog.StoreSheet);
+                if (stampSpr?.Texture != null)
                 {
-                    Vector2 sSz = stampSpr.GetSize() * (storeScale * 0.52f);
+                    Vector2 sSz = stampSpr.DrawSize * (storeScale * 0.52f);
                     Vector2 sPos = new Vector2(panelX + (panelW - sSz.X) * 0.5f, panelY + 102.0f * storeScale - sSz.Y * 0.5f);
-                    canvas.DrawTextureRect(stampSpr, new Rect2(sPos, sSz), false);
+                    canvas.DrawTextureRect(stampSpr.Texture, new Rect2(sPos, sSz), false);
                 }
             }
         }
