@@ -122,6 +122,9 @@ public partial class Main : Node2D
     private bool _prevJoyStart;
 
     private float _lastFrameDt = 0.016f;
+    private string _activeInputDevice = "Keyboard / Mouse";
+    private int _lastJoyDeviceId = -1;
+    private string _cachedJoyDeviceName = "";
 
     private int _cachedScore = -1;
     private int _cachedScoreFontSz = -1;
@@ -211,6 +214,11 @@ public partial class Main : Node2D
 
         _season = SeasonalResolver.GetCurrentSeason();
         _inputConfig.Load();
+        _debugOverlay.Visible = _inputConfig.ShowTelemetryOverlay;
+        if (_debugOverlay.Visible)
+        {
+            _auditor.PerformAudit();
+        }
 
         _assetMgr = new AssetManager(this);
         _levelMgr = new LevelManager(_assetMgr);
@@ -318,6 +326,42 @@ public partial class Main : Node2D
                name.Contains("Switch", StringComparison.OrdinalIgnoreCase) ||
                name.Contains("Joy-Con", StringComparison.OrdinalIgnoreCase) ||
                name.Contains("Pro Controller", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string GetJoypadDisplayName(int joyId)
+    {
+        if (joyId == _lastJoyDeviceId && !string.IsNullOrEmpty(_cachedJoyDeviceName))
+        {
+            return _cachedJoyDeviceName;
+        }
+
+        string raw = Input.GetJoyName(joyId);
+        _lastJoyDeviceId = joyId;
+        _cachedJoyDeviceName = string.IsNullOrEmpty(raw) ? $"Gamepad #{joyId}" : raw;
+        return _cachedJoyDeviceName;
+    }
+
+    private bool IsAnyJumpInputDown()
+    {
+        if (_state == GameState.Playing)
+        {
+            return _inputRouter.IsJumpDown;
+        }
+
+        if (Input.IsKeyPressed(_inputConfig.PrimaryJumpKey))
+        {
+            return true;
+        }
+
+        for (int i = 0; i < _connectedJoypads.Count; i++)
+        {
+            if (Input.IsJoyButtonPressed(_connectedJoypads[i], _inputConfig.JumpJoyButton))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void LoadSaveData()
@@ -721,6 +765,7 @@ public partial class Main : Node2D
         }
         else if (@event is InputEventMouseButton mouseBtn)
         {
+            _activeInputDevice = "Keyboard / Mouse";
             _mousePos = GetLocalMousePosition();
             _isMouseDown = mouseBtn.Pressed;
             _mouseInactiveTimer = 0.0f;
@@ -729,9 +774,18 @@ public partial class Main : Node2D
                 Input.MouseMode = Input.MouseModeEnum.Visible;
             }
         }
+        else if (@event is InputEventJoypadButton joyBtnEvent && joyBtnEvent.Pressed)
+        {
+            _activeInputDevice = GetJoypadDisplayName(joyBtnEvent.Device);
+        }
+        else if (@event is InputEventJoypadMotion joyMotionEvent && Mathf.Abs(joyMotionEvent.AxisValue) > 0.35f)
+        {
+            _activeInputDevice = GetJoypadDisplayName(joyMotionEvent.Device);
+        }
 
         if (@event is InputEventKey keyEvent && keyEvent.Pressed && !keyEvent.Echo)
         {
+            _activeInputDevice = "Keyboard / Mouse";
             if (_state == GameState.Playing)
             {
                 _mouseInactiveTimer += 0.8f;
@@ -744,7 +798,7 @@ public partial class Main : Node2D
                     _captureState = KeyCaptureState.Cancelled;
                     _captureFeedbackTimer = 1.5f;
                 }
-                else if (keyEvent.Keycode != Key.F1 && keyEvent.Keycode != Key.F2 && keyEvent.Keycode != Key.F11 && keyEvent.Keycode != Key.None)
+                else if (keyEvent.Keycode != Key.F1 && keyEvent.Keycode != Key.F2 && keyEvent.Keycode != Key.F3 && keyEvent.Keycode != Key.F11 && keyEvent.Keycode != Key.None)
                 {
                     _inputConfig.SetPrimaryJumpKey(keyEvent.Keycode);
                     _inputConfig.Save();
@@ -754,9 +808,16 @@ public partial class Main : Node2D
                 return;
             }
 
-            if (keyEvent.Keycode == Key.F1)
+            if (keyEvent.Keycode == Key.F3 || keyEvent.Keycode == Key.F1)
             {
                 _debugOverlay.Toggle();
+                _inputConfig.ShowTelemetryOverlay = _debugOverlay.Visible;
+                _inputConfig.Save();
+                if (_debugOverlay.Visible)
+                {
+                    _auditor.PerformAudit();
+                    _telemetry.RecordFrame(_lastFrameDt);
+                }
             }
             else if (keyEvent.Keycode == Key.F2)
             {
@@ -1028,6 +1089,7 @@ public partial class Main : Node2D
         }
         else if (@event is InputEventScreenTouch touchEvent)
         {
+            _activeInputDevice = "Touchscreen";
             Vector2 tPos = GetCanvasTransform().AffineInverse() * touchEvent.Position;
             if (_state == GameState.Playing)
             {
@@ -1363,8 +1425,15 @@ public partial class Main : Node2D
     {
         float dt = Mathf.Min(0.05f, (float)delta);
         _lastFrameDt = dt;
-        _telemetry.RecordFrame(dt);
-        _auditor.Update(dt);
+        if (_debugOverlay.Visible)
+        {
+            _telemetry.RecordFrame(dt);
+            _auditor.Update(dt);
+        }
+        else if (_state == GameState.Playing && _quality.AutoScaleEnabled)
+        {
+            _telemetry.RecordFrame(dt);
+        }
 
         UpdateViewportMetrics();
         PollGamepadMenuNavigation();
@@ -1389,7 +1458,10 @@ public partial class Main : Node2D
 
         if (_state == GameState.Playing)
         {
-            _quality.AutoEvaluate(_telemetry.CurrentFps, dt);
+            if (_quality.AutoScaleEnabled)
+            {
+                _quality.AutoEvaluate(_telemetry.CurrentFps, dt);
+            }
             _mouseInactiveTimer += dt;
             if (_mouseInactiveTimer >= MouseHideDelay && Input.MouseMode != Input.MouseModeEnum.Hidden)
             {
@@ -2175,7 +2247,32 @@ public partial class Main : Node2D
             DrawGameOverText(canvas, vpW, vpH, uiScale, safe, hvdMed, hvdSmall, tektonFont);
         }
 
-        _debugOverlay.Draw(canvas, _telemetry, _auditor, _quality, _season, _platform, debugFont, _lastFrameDt, safe.Position.X, safe.End.Y - 210.0f * uiScale, uiScale);
+        if (_debugOverlay.Visible)
+        {
+            Vector2I winSz = DisplayServer.WindowGetSize();
+            int dispW = winSz.X > 0 ? winSz.X : Mathf.RoundToInt(vpW);
+            int dispH = winSz.Y > 0 ? winSz.Y : Mathf.RoundToInt(vpH);
+            _debugOverlay.Draw(
+                canvas,
+                _telemetry,
+                _auditor,
+                _quality,
+                _season,
+                _platform,
+                _inputConfig,
+                IsAnyJumpInputDown(),
+                _activeInputDevice,
+                _inputConfig.GetDisplayModeLabel(),
+                dispW,
+                dispH,
+                _inputConfig.VSyncEnabled,
+                _inputConfig.FrameRateLimit,
+                debugFont,
+                _lastFrameDt,
+                safe.Position.X,
+                safe.End.Y - 256.0f * uiScale,
+                uiScale);
+        }
     }
 
     private void DrawHudText(CanvasItem canvas, Rect2 safe, float uiScale, Font hvdBig, Font hvdSmall)

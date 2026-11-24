@@ -5,8 +5,10 @@ namespace BabyMonkey;
 
 public sealed class DebugOverlay
 {
-    private readonly string[] _lines = new string[8];
+    private const float RefreshIntervalSeconds = 0.25f;
+    private readonly string[] _lines = new string[9];
     private int _lastAuditCount = -1;
+    private bool _lastJumpDown;
     private float _refreshTimer = 0.0f;
 
     public bool Visible { get; set; } = false;
@@ -20,6 +22,11 @@ public sealed class DebugOverlay
         }
     }
 
+    public void ForceRefresh()
+    {
+        _refreshTimer = 0.0f;
+    }
+
     public void Draw(
         CanvasItem canvas,
         Telemetry telemetry,
@@ -27,6 +34,14 @@ public sealed class DebugOverlay
         QualityProfile quality,
         SeasonType season,
         IPlatformServices platform,
+        InputBindingConfig inputConfig,
+        bool isJumpDown,
+        string activeInputDevice,
+        string displayModeLabel,
+        int resWidth,
+        int resHeight,
+        bool vsyncEnabled,
+        int fpsLimit,
         Font font,
         float dt = 0.016f,
         float originX = 16.0f,
@@ -39,23 +54,33 @@ public sealed class DebugOverlay
         }
 
         _refreshTimer -= dt;
-        if (_refreshTimer <= 0.0f || _lastAuditCount != auditor.TotalAudits || _lines[0] == null)
+        if (_refreshTimer <= 0.0f || _lastAuditCount != auditor.TotalAudits || _lastJumpDown != isJumpDown || _lines[0] == null)
         {
-            _refreshTimer = 0.15f;
+            _refreshTimer = RefreshIntervalSeconds;
             _lastAuditCount = auditor.TotalAudits;
-            _lines[0] = $"FPS: {telemetry.CurrentFps:F1} ({telemetry.AvgFrameTimeMs:F2} ms)";
-            _lines[1] = $"Peak Frame: {telemetry.PeakFrameTimeMs:F2} ms";
-            _lines[2] = $"Heap: {auditor.CurrentHeapBytes / 1024} KB (Peak: {auditor.PeakHeapBytes / 1024} KB)";
-            _lines[3] = $"GC Collections: G0:{auditor.GcGen0Count} G1:{auditor.GcGen1Count} G2:{auditor.GcGen2Count}";
-            _lines[4] = $"Entities: {telemetry.ActiveEntities} | Particles: {telemetry.ActiveParticles}";
-            _lines[5] = $"Graphics Tier: {quality.CurrentTier}";
-            _lines[6] = $"Season: {season}";
-            _lines[7] = $"Platform: {platform.PlayerDisplayName} [Auth: {platform.IsAuthenticated}]";
+            _lastJumpDown = isJumpDown;
+
+            double workingSetMb = auditor.WorkingSetBytes / (1024.0 * 1024.0);
+            double heapMb = auditor.CurrentHeapBytes / (1024.0 * 1024.0);
+            string jumpKeyName = inputConfig != null ? inputConfig.GetPrimaryJumpKeyName() : "SPACE";
+            string jumpState = isJumpDown ? "DOWN" : "UP";
+            string vsyncText = vsyncEnabled ? "On" : "Off";
+            string capText = fpsLimit > 0 ? $"{fpsLimit} FPS" : "Uncapped";
+
+            _lines[0] = $"FPS: {telemetry.CurrentFps:F1} ({telemetry.AvgFrameTimeMs:F2} ms | Peak: {telemetry.PeakFrameTimeMs:F2} ms)";
+            _lines[1] = $"Memory: {workingSetMb:F1} MB RAM | {heapMb:F2} MB GC Heap";
+            _lines[2] = $"GC Collections: G0:{auditor.GcGen0Count} G1:{auditor.GcGen1Count} G2:{auditor.GcGen2Count}";
+            _lines[3] = $"Display: {resWidth}x{resHeight} | {displayModeLabel}";
+            _lines[4] = $"Sync: VSync {vsyncText} | Cap: {capText}";
+            _lines[5] = $"Input: {activeInputDevice} | Jump [{jumpKeyName}]: {jumpState}";
+            _lines[6] = $"Entities: {telemetry.ActiveEntities} | Particles: {telemetry.ActiveParticles}";
+            _lines[7] = $"Quality: {quality.CurrentTier} | Season: {season}";
+            _lines[8] = $"Platform: {platform.PlayerDisplayName} [Auth: {platform.IsAuthenticated}]";
         }
 
         float s = Mathf.Max(1.0f, uiScale);
         Vector2 pos = new Vector2(originX, originY);
-        Vector2 boxSize = new Vector2(360.0f * s, 196.0f * s);
+        Vector2 boxSize = new Vector2(440.0f * s, 214.0f * s);
         canvas.DrawRect(new Rect2(pos, boxSize), new Color(0.0f, 0.0f, 0.0f, 0.85f), true);
         canvas.DrawRect(new Rect2(pos, boxSize), Colors.Cyan, false, 1.5f * s);
 

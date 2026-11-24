@@ -14,9 +14,38 @@ public enum RemapAction
     Pause
 }
 
+public enum DisplayModeOption
+{
+    Windowed,
+    Borderless,
+    Fullscreen
+}
+
+public enum TextureFilterOption
+{
+    HighQuality,
+    Standard,
+    Nearest
+}
+
 public sealed class InputBindingConfig
 {
     private static readonly string DefaultConfigPath = "user://config.json";
+
+    public static readonly int[] ResolutionWidths = { 1280, 1600, 1920, 2560, 3840, 1920, 2560, 3440 };
+    public static readonly int[] ResolutionHeights = { 720, 900, 1080, 1440, 2160, 1200, 1080, 1440 };
+    public static readonly string[] ResolutionLabels =
+    {
+        "1280x720 (16:9)",
+        "1600x900 (16:9)",
+        "1920x1080 (16:9)",
+        "2560x1440 (16:9)",
+        "3840x2160 (16:9)",
+        "1920x1200 (16:10)",
+        "2560x1080 (21:9)",
+        "3440x1440 (21:9)"
+    };
+    public static readonly int[] FrameRateOptions = { 0, 60, 120, 144, 180, 240 };
 
     public Key PrimaryJumpKey { get; set; } = Key.Space;
     public Key MonkeyJumpKey { get; set; } = Key.A;
@@ -29,6 +58,152 @@ public sealed class InputBindingConfig
     public JoyButton PauseJoyButton { get; set; } = JoyButton.Start;
 
     public List<Key> AlternateJumpKeys { get; } = new List<Key> { Key.Up, Key.W };
+
+    public DisplayModeOption DisplayMode { get; set; } = DisplayModeOption.Fullscreen;
+    public int ResolutionWidth { get; set; } = 1920;
+    public int ResolutionHeight { get; set; } = 1080;
+    public int FrameRateLimit { get; set; } = 0;
+    public bool VSyncEnabled { get; set; } = true;
+    public GraphicsTier GraphicsTier { get; set; } = GraphicsTier.High;
+    public bool ParticlesEnabled { get; set; } = true;
+    public bool FullParallax { get; set; } = true;
+    public TextureFilterOption TextureFilter { get; set; } = TextureFilterOption.HighQuality;
+    public bool ShowTelemetryOverlay { get; set; } = false;
+
+    public void CycleDisplayMode(int delta)
+    {
+        int count = 3;
+        int next = ((int)DisplayMode + delta) % count;
+        if (next < 0)
+        {
+            next += count;
+        }
+        DisplayMode = (DisplayModeOption)next;
+    }
+
+    public void CycleResolution(int delta)
+    {
+        int idx = FindResolutionIndex();
+        int count = ResolutionWidths.Length;
+        int next = (idx + delta) % count;
+        if (next < 0)
+        {
+            next += count;
+        }
+        ResolutionWidth = ResolutionWidths[next];
+        ResolutionHeight = ResolutionHeights[next];
+    }
+
+    public void CycleFrameRateLimit(int delta)
+    {
+        int idx = FindFrameRateIndex();
+        int count = FrameRateOptions.Length;
+        int next = (idx + delta) % count;
+        if (next < 0)
+        {
+            next += count;
+        }
+        FrameRateLimit = FrameRateOptions[next];
+    }
+
+    public void CycleGraphicsTier(int delta)
+    {
+        int count = 3;
+        int next = ((int)GraphicsTier + delta) % count;
+        if (next < 0)
+        {
+            next += count;
+        }
+        GraphicsTier = (GraphicsTier)next;
+        if (GraphicsTier == GraphicsTier.Low)
+        {
+            ParticlesEnabled = false;
+            FullParallax = false;
+            TextureFilter = TextureFilterOption.Standard;
+        }
+        else if (GraphicsTier == GraphicsTier.Medium)
+        {
+            ParticlesEnabled = true;
+            FullParallax = true;
+            TextureFilter = TextureFilterOption.Standard;
+        }
+        else
+        {
+            ParticlesEnabled = true;
+            FullParallax = true;
+            TextureFilter = TextureFilterOption.HighQuality;
+        }
+    }
+
+    public void CycleTextureFilter(int delta)
+    {
+        int count = 3;
+        int next = ((int)TextureFilter + delta) % count;
+        if (next < 0)
+        {
+            next += count;
+        }
+        TextureFilter = (TextureFilterOption)next;
+    }
+
+    public string GetDisplayModeLabel()
+    {
+        return DisplayMode switch
+        {
+            DisplayModeOption.Windowed => "Windowed",
+            DisplayModeOption.Borderless => "Borderless",
+            _ => "Fullscreen"
+        };
+    }
+
+    public string GetResolutionLabel()
+    {
+        int idx = FindResolutionIndex();
+        if (idx >= 0 && idx < ResolutionLabels.Length)
+        {
+            return ResolutionLabels[idx];
+        }
+        return $"{ResolutionWidth}x{ResolutionHeight}";
+    }
+
+    public string GetFrameRateLabel()
+    {
+        return FrameRateLimit <= 0 ? "Uncapped" : $"{FrameRateLimit} FPS";
+    }
+
+    public string GetTextureFilterLabel()
+    {
+        return TextureFilter switch
+        {
+            TextureFilterOption.HighQuality => "Bicubic + Mipmaps",
+            TextureFilterOption.Standard => "Bilinear",
+            _ => "Nearest (Low VRAM)"
+        };
+    }
+
+    private int FindResolutionIndex()
+    {
+        for (int i = 0; i < ResolutionWidths.Length; i++)
+        {
+            if (ResolutionWidths[i] == ResolutionWidth && ResolutionHeights[i] == ResolutionHeight)
+            {
+                return i;
+            }
+        }
+        return 2;
+    }
+
+    private int FindFrameRateIndex()
+    {
+        for (int i = 0; i < FrameRateOptions.Length; i++)
+        {
+            if (FrameRateOptions[i] == FrameRateLimit)
+            {
+                return i;
+            }
+        }
+        return 0;
+    }
 
     public string GetActionName(RemapAction action)
     {
@@ -307,10 +482,81 @@ public sealed class InputBindingConfig
                     }
                 }
             }
+
+            if (root.TryGetProperty("display_mode", out JsonElement dmEl) && dmEl.ValueKind == JsonValueKind.String)
+            {
+                if (Enum.TryParse(dmEl.GetString(), true, out DisplayModeOption parsedDm))
+                {
+                    DisplayMode = parsedDm;
+                }
+            }
+
+            if (root.TryGetProperty("resolution_width", out JsonElement rwEl) && rwEl.ValueKind == JsonValueKind.Number)
+            {
+                int w = rwEl.GetInt32();
+                if (w >= 640 && w <= 7680)
+                {
+                    ResolutionWidth = w;
+                }
+            }
+
+            if (root.TryGetProperty("resolution_height", out JsonElement rhEl) && rhEl.ValueKind == JsonValueKind.Number)
+            {
+                int h = rhEl.GetInt32();
+                if (h >= 360 && h <= 4320)
+                {
+                    ResolutionHeight = h;
+                }
+            }
+
+            if (root.TryGetProperty("frame_rate_limit", out JsonElement fpsEl) && fpsEl.ValueKind == JsonValueKind.Number)
+            {
+                int fps = fpsEl.GetInt32();
+                if (fps == 0 || fps == 60 || fps == 120 || fps == 144 || fps == 180 || fps == 240)
+                {
+                    FrameRateLimit = fps;
+                }
+            }
+
+            if (root.TryGetProperty("vsync_enabled", out JsonElement vsEl) && (vsEl.ValueKind == JsonValueKind.True || vsEl.ValueKind == JsonValueKind.False))
+            {
+                VSyncEnabled = vsEl.GetBoolean();
+            }
+
+            if (root.TryGetProperty("graphics_tier", out JsonElement gtEl) && gtEl.ValueKind == JsonValueKind.String)
+            {
+                if (Enum.TryParse(gtEl.GetString(), true, out GraphicsTier parsedTier))
+                {
+                    GraphicsTier = parsedTier;
+                }
+            }
+
+            if (root.TryGetProperty("particles_enabled", out JsonElement peEl) && (peEl.ValueKind == JsonValueKind.True || peEl.ValueKind == JsonValueKind.False))
+            {
+                ParticlesEnabled = peEl.GetBoolean();
+            }
+
+            if (root.TryGetProperty("full_parallax", out JsonElement fpEl) && (fpEl.ValueKind == JsonValueKind.True || fpEl.ValueKind == JsonValueKind.False))
+            {
+                FullParallax = fpEl.GetBoolean();
+            }
+
+            if (root.TryGetProperty("texture_filter", out JsonElement tfEl) && tfEl.ValueKind == JsonValueKind.String)
+            {
+                if (Enum.TryParse(tfEl.GetString(), true, out TextureFilterOption parsedTf))
+                {
+                    TextureFilter = parsedTf;
+                }
+            }
+
+            if (root.TryGetProperty("show_telemetry_overlay", out JsonElement stEl) && (stEl.ValueKind == JsonValueKind.True || stEl.ValueKind == JsonValueKind.False))
+            {
+                ShowTelemetryOverlay = stEl.GetBoolean();
+            }
         }
         catch (Exception ex)
         {
-            GameLog.Warn("InputBindingConfig", $"Failed loading input configuration: {ex.Message}");
+            GameLog.Warn("InputBindingConfig", $"Failed loading configuration: {ex.Message}");
         }
     }
 
@@ -337,7 +583,17 @@ public sealed class InputBindingConfig
                 monkey_joy_button = MonkeyJoyButton.ToString(),
                 pig_joy_button = PigJoyButton.ToString(),
                 pause_joy_button = PauseJoyButton.ToString(),
-                alternate_jump_keys = altStrings
+                alternate_jump_keys = altStrings,
+                display_mode = DisplayMode.ToString(),
+                resolution_width = ResolutionWidth,
+                resolution_height = ResolutionHeight,
+                frame_rate_limit = FrameRateLimit,
+                vsync_enabled = VSyncEnabled,
+                graphics_tier = GraphicsTier.ToString(),
+                particles_enabled = ParticlesEnabled,
+                full_parallax = FullParallax,
+                texture_filter = TextureFilter.ToString(),
+                show_telemetry_overlay = ShowTelemetryOverlay
             };
 
             string json = JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });

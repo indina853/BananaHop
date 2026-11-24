@@ -1,13 +1,16 @@
 using System;
+using System.Diagnostics;
 
 namespace BabyMonkey;
 
 public sealed class MemoryAuditor
 {
-    private const float AuditIntervalSeconds = 1.0f;
+    private const float AuditIntervalSeconds = 0.5f;
+    private readonly Process _currentProcess = Process.GetCurrentProcess();
     private float _timer = 0.0f;
     private long _lastBytes = 0;
 
+    public long WorkingSetBytes { get; private set; }
     public long CurrentHeapBytes { get; private set; }
     public long PeakHeapBytes { get; private set; }
     public long DeltaBytes { get; private set; }
@@ -30,6 +33,9 @@ public sealed class MemoryAuditor
 
     public void PerformAudit()
     {
+        _currentProcess.Refresh();
+        WorkingSetBytes = _currentProcess.WorkingSet64;
+
         long current = GC.GetTotalMemory(false);
         DeltaBytes = current - _lastBytes;
         _lastBytes = current;
