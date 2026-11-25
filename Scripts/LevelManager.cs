@@ -866,9 +866,110 @@ public class LevelManager
     public Rect2 GetObstacleCollider(LevelItem obs)
     {
         float ox = obs.WorldX - CurrentWorldX;
-        float colW = obs.BoundsW * 0.80f;
-        float colH = obs.BoundsH * 0.80f;
-        return new Rect2(ox - colW * 0.5f + obs.BoundsXOff, GroundY - colH + obs.BoundsYOff, colW, colH);
+        string key = (obs.Prefab ?? obs.Frame ?? "").ToLowerInvariant();
+
+        float colW;
+        float colH;
+        float xOff = obs.BoundsXOff;
+        float yOff = obs.BoundsYOff;
+
+        if (key.Contains("fence"))
+        {
+            colW = 44.0f;
+            colH = 68.0f;
+        }
+        else if (key.Contains("bush"))
+        {
+            colW = 46.0f;
+            colH = 36.0f;
+        }
+        else if (key.Contains("hay"))
+        {
+            colW = 74.0f;
+            colH = 62.0f;
+        }
+        else if (key.Contains("camp") || key.Contains("fire"))
+        {
+            colW = 52.0f;
+            colH = 38.0f;
+        }
+        else if (key.Contains("cactus"))
+        {
+            colW = 34.0f;
+            colH = 40.0f;
+        }
+        else if (key.Contains("pumpkin"))
+        {
+            colW = 36.0f;
+            colH = 34.0f;
+        }
+        else if (key.Contains("egg"))
+        {
+            colW = 48.0f;
+            colH = 58.0f;
+        }
+        else if (key.Contains("cake"))
+        {
+            colW = 54.0f;
+            colH = 56.0f;
+        }
+        else if (key.Contains("cone"))
+        {
+            colW = 30.0f;
+            colH = 38.0f;
+        }
+        else if (key.Contains("sand"))
+        {
+            colW = 50.0f;
+            colH = 42.0f;
+        }
+        else if (key.Contains("waste"))
+        {
+            colW = 38.0f;
+            colH = 44.0f;
+        }
+        else if (key.Contains("tomb"))
+        {
+            colW = 38.0f;
+            colH = 54.0f;
+        }
+        else if (key.Contains("snowman"))
+        {
+            colW = 46.0f;
+            colH = 60.0f;
+        }
+        else if (key.Contains("tree"))
+        {
+            colW = 52.0f;
+            colH = 78.0f;
+        }
+        else if (key.Contains("present"))
+        {
+            colW = 56.0f;
+            colH = 42.0f;
+        }
+        else if (key.Contains("saguaro"))
+        {
+            colW = 42.0f;
+            colH = 96.0f;
+        }
+        else if (key.Contains("trex"))
+        {
+            colW = 120.0f;
+            colH = 90.0f;
+        }
+        else if (key.Contains("unicorn"))
+        {
+            colW = 70.0f;
+            colH = 75.0f;
+        }
+        else
+        {
+            colW = obs.BoundsW > 0 ? obs.BoundsW * 0.70f : 40.0f;
+            colH = obs.BoundsH > 0 ? obs.BoundsH * 0.70f : 40.0f;
+        }
+
+        return new Rect2(ox - colW * 0.5f + xOff, GroundY - colH + yOff, colW, colH);
     }
 
     public Rect2 GetPickupCollider(LevelItem item)
@@ -876,9 +977,24 @@ public class LevelManager
         float ix = item.WorldX - CurrentWorldX;
         float alt = Mathf.Clamp(item.WorldY - 140.0f, 25.0f, 120.0f);
         float itemY = GroundY - alt;
-        float colW = item.BoundsW > 32.0f ? item.BoundsW * 0.85f : item.BoundsW;
-        float colH = item.BoundsH > 32.0f ? item.BoundsH * 0.85f : item.BoundsH;
-        return new Rect2(ix - colW * 0.5f, itemY - colH * 0.5f, colW, colH);
+
+        float triggerSize;
+        switch (item.PickupType)
+        {
+            case PickupKind.Pepper:
+                triggerSize = 32.0f;
+                break;
+            case PickupKind.RipeBanana:
+                triggerSize = 28.0f;
+                break;
+            case PickupKind.Banana:
+            case PickupKind.Coin:
+            default:
+                triggerSize = 26.0f;
+                break;
+        }
+
+        return new Rect2(ix - triggerSize * 0.5f, itemY - triggerSize * 0.5f, triggerSize, triggerSize);
     }
 
     public void Draw(CanvasItem canvas, float interpAlpha = 1.0f, float viewWidth = 640.0f)
@@ -904,7 +1020,7 @@ public class LevelManager
             }
 
             Vector2 sz = spr.DrawSize;
-            float ty = GroundY - 3.0f;
+            float ty = GroundY - 16.0f;
             if (ter.ScaleX < 0)
             {
                 Transform2D xform = new Transform2D(0.0f, new Vector2(ter.ScaleX, 1.0f), 0.0f, new Vector2(tx, ty));

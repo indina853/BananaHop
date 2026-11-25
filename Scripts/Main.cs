@@ -1892,8 +1892,12 @@ public partial class Main : Node2D
                 _hero.InvincibleTimer
             ));
 
-            Rect2 pigBox = _hero.GetPigRect();
-            Rect2 monkeyBox = _hero.GetMonkeyRect();
+            Rect2 pigBox = _hero.GetPigCollider();
+            Rect2 monkeyBox = _hero.GetMonkeyCollider();
+            Rect2 prevPigBox = _hero.GetPrevPigCollider();
+            Rect2 prevMonkeyBox = _hero.GetPrevMonkeyCollider();
+            Rect2 sweptPig = _hero.GetSweptPigCollider();
+            Rect2 sweptMonkey = _hero.GetSweptMonkeyCollider();
 
             _spatialGrid.Clear();
             for (int i = 0; i < _levelMgr.ActiveEntities.Count; i++)
@@ -1911,7 +1915,7 @@ public partial class Main : Node2D
             }
 
             _queryResults.Clear();
-            Rect2 playerArea = pigBox.Merge(monkeyBox);
+            Rect2 playerArea = sweptPig.Merge(sweptMonkey);
             _spatialGrid.Query(playerArea, _queryResults);
 
             for (int i = 0; i < _queryResults.Count; i++)
@@ -1925,8 +1929,8 @@ public partial class Main : Node2D
                 if (ent.IsObstacle)
                 {
                     Rect2 obsBox = _levelMgr.GetObstacleCollider(ent);
-                    bool collidesPig = pigBox.Intersects(obsBox);
-                    bool collidesMonkey = monkeyBox.Intersects(obsBox);
+                    bool collidesPig = SpatialGrid.CheckContinuousCollision(prevPigBox, pigBox, obsBox);
+                    bool collidesMonkey = SpatialGrid.CheckContinuousCollision(prevMonkeyBox, monkeyBox, obsBox);
 
                     if (collidesPig || collidesMonkey)
                     {
@@ -1946,7 +1950,9 @@ public partial class Main : Node2D
                 else if (ent.IsPickup)
                 {
                     Rect2 itemBox = _levelMgr.GetPickupCollider(ent);
-                    if (pigBox.Intersects(itemBox) || monkeyBox.Intersects(itemBox))
+                    bool collidesPig = SpatialGrid.CheckContinuousCollision(prevPigBox, pigBox, itemBox);
+                    bool collidesMonkey = SpatialGrid.CheckContinuousCollision(prevMonkeyBox, monkeyBox, itemBox);
+                    if (collidesPig || collidesMonkey)
                     {
                         ent.Collected = true;
                         switch (ent.PickupType)
@@ -2081,7 +2087,7 @@ public partial class Main : Node2D
         if (terrain?.Texture != null)
         {
             float gx = -bgG;
-            float gy = groundY - 3.0f;
+            float gy = groundY - 16.0f;
             Vector2 gSz = terrain.DrawSize;
             while (gx < viewW)
             {
@@ -2099,7 +2105,7 @@ public partial class Main : Node2D
         if (fgGrass?.Texture != null)
         {
             float gx = -bgG;
-            float gy = groundY - 2.0f;
+            float gy = groundY - 16.0f;
             Vector2 fgSz = fgGrass.DrawSize;
             while (gx < viewW)
             {
@@ -2170,6 +2176,29 @@ public partial class Main : Node2D
         _levelMgr.Draw(canvas, alpha, _currentLogicalW);
         _hero.Draw(canvas, alpha);
         DrawForegroundGrass(canvas, _currentLogicalW, alpha);
+
+        if (_debugOverlay.Visible && _state == GameState.Playing)
+        {
+            canvas.DrawLine(new Vector2(0.0f, _currentGroundY), new Vector2(_currentLogicalW, _currentGroundY), new Color(0.2f, 0.6f, 1.0f, 0.9f), 1.5f);
+            canvas.DrawRect(_hero.GetPigCollider(), new Color(0.0f, 1.0f, 0.3f, 0.85f), false, 1.5f);
+            canvas.DrawRect(_hero.GetMonkeyCollider(), new Color(0.2f, 0.8f, 1.0f, 0.85f), false, 1.5f);
+            for (int i = 0; i < _levelMgr.ActiveEntities.Count; i++)
+            {
+                LevelItem e = _levelMgr.ActiveEntities[i];
+                if (e.Collected || e.Exploded)
+                {
+                    continue;
+                }
+                if (e.IsObstacle)
+                {
+                    canvas.DrawRect(_levelMgr.GetObstacleCollider(e), new Color(1.0f, 0.2f, 0.2f, 0.85f), false, 1.5f);
+                }
+                else if (e.IsPickup)
+                {
+                    canvas.DrawRect(_levelMgr.GetPickupCollider(e), new Color(1.0f, 0.9f, 0.1f, 0.85f), false, 1.5f);
+                }
+            }
+        }
     }
 
     private void DrawUiSpriteLayer(CanvasItem canvas)

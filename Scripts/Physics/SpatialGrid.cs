@@ -129,4 +129,84 @@ public sealed class SpatialGrid
 
         return false;
     }
+
+    public static bool CheckContinuousCollision(Rect2 prevBox, Rect2 currBox, Rect2 obstacle)
+    {
+        if (currBox.Intersects(obstacle))
+        {
+            return true;
+        }
+
+        Rect2 swept = prevBox.Merge(currBox);
+        if (!swept.Intersects(obstacle))
+        {
+            return false;
+        }
+
+        Vector2 p0 = prevBox.Position + prevBox.Size * 0.5f;
+        Vector2 p1 = currBox.Position + currBox.Size * 0.5f;
+        Rect2 expandedObs = new Rect2(
+            obstacle.Position - prevBox.Size * 0.5f,
+            obstacle.Size + prevBox.Size
+        );
+
+        return CheckSegmentIntersectsRect(p0, p1, expandedObs);
+    }
+
+    private static bool CheckSegmentIntersectsRect(Vector2 p0, Vector2 p1, Rect2 rect)
+    {
+        if (rect.HasPoint(p0) || rect.HasPoint(p1))
+        {
+            return true;
+        }
+
+        float minX = Mathf.Min(p0.X, p1.X);
+        float maxX = Mathf.Max(p0.X, p1.X);
+        float minY = Mathf.Min(p0.Y, p1.Y);
+        float maxY = Mathf.Max(p0.Y, p1.Y);
+
+        if (maxX < rect.Position.X || minX > rect.End.X || maxY < rect.Position.Y || minY > rect.End.Y)
+        {
+            return false;
+        }
+
+        float dx = p1.X - p0.X;
+        float dy = p1.Y - p0.Y;
+        float t0 = 0.0f;
+        float t1 = 1.0f;
+
+        if (!ClipAxis(p0.X, dx, rect.Position.X, rect.End.X, ref t0, ref t1))
+        {
+            return false;
+        }
+        if (!ClipAxis(p0.Y, dy, rect.Position.Y, rect.End.Y, ref t0, ref t1))
+        {
+            return false;
+        }
+
+        return t0 <= t1;
+    }
+
+    private static bool ClipAxis(float p, float d, float min, float max, ref float t0, ref float t1)
+    {
+        if (Mathf.Abs(d) < 0.0001f)
+        {
+            return p >= min && p <= max;
+        }
+
+        float invD = 1.0f / d;
+        float near = (min - p) * invD;
+        float far = (max - p) * invD;
+
+        if (near > far)
+        {
+            float tmp = near;
+            near = far;
+            far = tmp;
+        }
+
+        t0 = Mathf.Max(t0, near);
+        t1 = Mathf.Min(t1, far);
+        return t0 <= t1;
+    }
 }

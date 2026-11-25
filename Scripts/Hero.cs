@@ -775,17 +775,50 @@ public sealed class Hero
         }
     }
 
-    public Rect2 GetPigRect()
+    public Rect2 GetPigCollider()
     {
         float feetY = GroundY - PigAltitude;
-        return new Rect2(BaseX - 20.0f, feetY - 35.0f, 40.0f, 33.0f);
+        return new Rect2(BaseX - 18.0f, feetY - 30.0f, 36.0f, 28.0f);
+    }
+
+    public Rect2 GetPrevPigCollider()
+    {
+        float feetY = GroundY - PrevPigAltitude;
+        return new Rect2(BaseX - 18.0f, feetY - 30.0f, 36.0f, 28.0f);
+    }
+
+    public Rect2 GetSweptPigCollider()
+    {
+        return GetPrevPigCollider().Merge(GetPigCollider());
+    }
+
+    public Rect2 GetMonkeyCollider()
+    {
+        float feetY = GroundY - PigAltitude;
+        float monkeyBaseY = feetY - 42.0f - MonkeyAltitude;
+        return new Rect2(BaseX - 31.0f, monkeyBaseY - 22.0f, 18.0f, 20.0f);
+    }
+
+    public Rect2 GetPrevMonkeyCollider()
+    {
+        float feetY = GroundY - PrevPigAltitude;
+        float monkeyBaseY = feetY - 42.0f - PrevMonkeyAltitude;
+        return new Rect2(BaseX - 31.0f, monkeyBaseY - 22.0f, 18.0f, 20.0f);
+    }
+
+    public Rect2 GetSweptMonkeyCollider()
+    {
+        return GetPrevMonkeyCollider().Merge(GetMonkeyCollider());
+    }
+
+    public Rect2 GetPigRect()
+    {
+        return GetPigCollider();
     }
 
     public Rect2 GetMonkeyRect()
     {
-        float feetY = GroundY - PigAltitude;
-        float monkeyBaseY = feetY - 42.0f - MonkeyAltitude;
-        return new Rect2(BaseX - 32.0f, monkeyBaseY - 24.0f, 20.0f, 22.0f);
+        return GetMonkeyCollider();
     }
 
     public void Draw(CanvasItem canvas, float interpAlpha = 1.0f)
