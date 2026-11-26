@@ -2467,9 +2467,22 @@ public partial class Main : Node2D
             float gx = -bgG;
             float gy = groundY - 16.0f;
             Vector2 fgSz = fgGrass.DrawSize;
+            float bottomEdgeY = gy + fgSz.Y;
+            float fillBottomY = _currentLogicalH + 2.0f;
+            bool needsExtension = bottomEdgeY < fillBottomY;
+            Vector2 texSz = fgGrass.Texture.GetSize();
+            float sampleH = Mathf.Min(8.0f, texSz.Y * 0.25f);
+            Rect2 srcStrip = new Rect2(0.0f, Mathf.Max(0.0f, texSz.Y - sampleH), texSz.X, sampleH);
+            float extY = bottomEdgeY - 0.5f;
+            float extH = fillBottomY - extY;
+
             while (gx < viewW)
             {
                 canvas.DrawTextureRect(fgGrass.Texture, new Rect2(new Vector2(gx, gy), fgSz), false);
+                if (needsExtension)
+                {
+                    canvas.DrawTextureRectRegion(fgGrass.Texture, new Rect2(gx, extY, fgSz.X, extH), srcStrip);
+                }
                 gx += fgSz.X;
             }
         }
