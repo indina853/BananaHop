@@ -12,6 +12,9 @@ public enum GameState
     Menu,
     Store,
     Settings,
+    GraphicsSettings,
+    Help,
+    Credits,
     Playing,
     Paused,
     GameOver
@@ -102,11 +105,33 @@ public partial class Main : Node2D
     private Rect2 _storeCostumesTabRect;
     private Rect2 _storeCoinsTabRect;
     private Rect2 _settingsBtnRect;
+    private Rect2 _origSettingsHelpRect;
+    private Rect2 _origSettingsSoundRect;
+    private Rect2 _origSettingsCreditsRect;
+    private Rect2 _origSettingsGraphicsRect;
+    private Rect2 _origSettingsBackRect;
+    private int _origSettingsSelectedIndex = 0;
+    private GameState _graphicsReturnState = GameState.Menu;
+
+    private Rect2 _helpLeftBtnRect;
+    private Rect2 _helpRightBtnRect;
+    private Rect2 _helpTutorialBtnRect;
+    private Rect2 _helpBackBtnRect;
+    private int _helpPageIndex = 0;
+    private Rect2 _creditsBackBtnRect;
+
     private Rect2 _settingsExitBtnRect;
     private readonly Rect2[] _settingsRowRects = new Rect2[9];
     private readonly Rect2[] _settingsLeftRects = new Rect2[9];
     private readonly Rect2[] _settingsRightRects = new Rect2[9];
     private int _settingsSelectedIndex = 0;
+
+    private static readonly string[] HelpPageFrames =
+    {
+        "help_monkey_jump.png",
+        "help_pig_jump.png",
+        "help_super_jump.png"
+    };
 
     private static readonly string[] SettingsRowLabels =
     {
@@ -759,6 +784,8 @@ public partial class Main : Node2D
             }
         }
 
+        AudioServer.SetBusMute(0, _inputConfig.SoundMuted);
+
         if (DisplayServer.GetName() == "headless")
         {
             return;
@@ -839,6 +866,21 @@ public partial class Main : Node2D
     private void OpenSettings()
     {
         _state = GameState.Settings;
+        _origSettingsSelectedIndex = 0;
+        _captureState = KeyCaptureState.Idle;
+        _captureFeedbackTimer = 0.0f;
+        _inputRouter.Reset();
+        _mouseInactiveTimer = 0.0f;
+        if (Input.MouseMode != Input.MouseModeEnum.Visible)
+        {
+            Input.MouseMode = Input.MouseModeEnum.Visible;
+        }
+    }
+
+    private void OpenGraphicsSettings(GameState returnState)
+    {
+        _graphicsReturnState = returnState;
+        _state = GameState.GraphicsSettings;
         _settingsSelectedIndex = 0;
         _captureState = KeyCaptureState.Idle;
         _captureFeedbackTimer = 0.0f;
@@ -847,6 +889,61 @@ public partial class Main : Node2D
         if (Input.MouseMode != Input.MouseModeEnum.Visible)
         {
             Input.MouseMode = Input.MouseModeEnum.Visible;
+        }
+    }
+
+    private void OpenHelp()
+    {
+        _state = GameState.Help;
+        _helpPageIndex = 0;
+        _inputRouter.Reset();
+        _mouseInactiveTimer = 0.0f;
+    }
+
+    private void OpenCredits()
+    {
+        _state = GameState.Credits;
+        _inputRouter.Reset();
+        _mouseInactiveTimer = 0.0f;
+    }
+
+    private void ToggleSoundMuted()
+    {
+        _inputConfig.SoundMuted = !_inputConfig.SoundMuted;
+        AudioServer.SetBusMute(0, _inputConfig.SoundMuted);
+        _inputConfig.Save();
+        if (!_inputConfig.SoundMuted)
+        {
+            _assetMgr.PlaySound("coin.wav");
+        }
+    }
+
+    private void ToggleTutorialEnabled()
+    {
+        _inputConfig.TutorialEnabled = !_inputConfig.TutorialEnabled;
+        _inputConfig.Save();
+        _assetMgr.PlaySound("coin.wav");
+    }
+
+    private void ExecuteOrigSettingsSelection()
+    {
+        switch (_origSettingsSelectedIndex)
+        {
+            case 0:
+                OpenHelp();
+                break;
+            case 1:
+                ToggleSoundMuted();
+                break;
+            case 2:
+                OpenCredits();
+                break;
+            case 3:
+                OpenGraphicsSettings(GameState.Settings);
+                break;
+            case 4:
+                StartMenu();
+                break;
         }
     }
 
@@ -1035,6 +1132,21 @@ public partial class Main : Node2D
                 {
                     StartMenu();
                 }
+                else if (_state == GameState.GraphicsSettings && keyEvent.Keycode == Key.Escape)
+                {
+                    if (_graphicsReturnState == GameState.Settings)
+                    {
+                        OpenSettings();
+                    }
+                    else
+                    {
+                        StartMenu();
+                    }
+                }
+                else if ((_state == GameState.Help || _state == GameState.Credits) && keyEvent.Keycode == Key.Escape)
+                {
+                    OpenSettings();
+                }
                 else if (_state == GameState.GameOver && keyEvent.Keycode == Key.Escape)
                 {
                     StartMenu();
@@ -1077,9 +1189,13 @@ public partial class Main : Node2D
                 {
                     OpenStore();
                 }
-                else if (keyEvent.Keycode == Key.O || keyEvent.Keycode == Key.G)
+                else if (keyEvent.Keycode == Key.O)
                 {
                     OpenSettings();
+                }
+                else if (keyEvent.Keycode == Key.G)
+                {
+                    OpenGraphicsSettings(GameState.Menu);
                 }
                 else if (keyEvent.Keycode == Key.Space || keyEvent.Keycode == Key.Enter)
                 {
@@ -1088,9 +1204,59 @@ public partial class Main : Node2D
             }
             else if (_state == GameState.Settings)
             {
-                if (keyEvent.Keycode == Key.Escape || keyEvent.Keycode == Key.M || keyEvent.Keycode == Key.B)
+                if (keyEvent.Keycode == Key.Escape || keyEvent.Keycode == Key.B)
                 {
                     StartMenu();
+                }
+                else if (keyEvent.Keycode == Key.G)
+                {
+                    OpenGraphicsSettings(GameState.Settings);
+                }
+                else if (keyEvent.Keycode == Key.M)
+                {
+                    ToggleSoundMuted();
+                }
+                else if (keyEvent.Keycode == Key.H)
+                {
+                    OpenHelp();
+                }
+                else if (keyEvent.Keycode == Key.C)
+                {
+                    OpenCredits();
+                }
+                else if (keyEvent.Keycode == Key.Left || keyEvent.Keycode == Key.A)
+                {
+                    _origSettingsSelectedIndex = (_origSettingsSelectedIndex + 4) % 5;
+                }
+                else if (keyEvent.Keycode == Key.Right || keyEvent.Keycode == Key.D)
+                {
+                    _origSettingsSelectedIndex = (_origSettingsSelectedIndex + 1) % 5;
+                }
+                else if (keyEvent.Keycode == Key.Up || keyEvent.Keycode == Key.W)
+                {
+                    _origSettingsSelectedIndex = _origSettingsSelectedIndex == 3 ? 1 : 3;
+                }
+                else if (keyEvent.Keycode == Key.Down || keyEvent.Keycode == Key.S)
+                {
+                    _origSettingsSelectedIndex = _origSettingsSelectedIndex < 3 ? 3 : 4;
+                }
+                else if (keyEvent.Keycode == Key.Space || keyEvent.Keycode == Key.Enter)
+                {
+                    ExecuteOrigSettingsSelection();
+                }
+            }
+            else if (_state == GameState.GraphicsSettings)
+            {
+                if (keyEvent.Keycode == Key.Escape || keyEvent.Keycode == Key.M || keyEvent.Keycode == Key.B)
+                {
+                    if (_graphicsReturnState == GameState.Settings)
+                    {
+                        OpenSettings();
+                    }
+                    else
+                    {
+                        StartMenu();
+                    }
                 }
                 else if (keyEvent.Keycode == Key.Up || keyEvent.Keycode == Key.W)
                 {
@@ -1107,6 +1273,32 @@ public partial class Main : Node2D
                 else if (keyEvent.Keycode == Key.Right || keyEvent.Keycode == Key.D || keyEvent.Keycode == Key.Space || keyEvent.Keycode == Key.Enter)
                 {
                     AdjustSettingRow(_settingsSelectedIndex, 1);
+                }
+            }
+            else if (_state == GameState.Help)
+            {
+                if (keyEvent.Keycode == Key.Escape || keyEvent.Keycode == Key.B || keyEvent.Keycode == Key.Enter || keyEvent.Keycode == Key.Space)
+                {
+                    OpenSettings();
+                }
+                else if (keyEvent.Keycode == Key.Left || keyEvent.Keycode == Key.A)
+                {
+                    _helpPageIndex = (_helpPageIndex + HelpPageFrames.Length - 1) % HelpPageFrames.Length;
+                }
+                else if (keyEvent.Keycode == Key.Right || keyEvent.Keycode == Key.D)
+                {
+                    _helpPageIndex = (_helpPageIndex + 1) % HelpPageFrames.Length;
+                }
+                else if (keyEvent.Keycode == Key.T)
+                {
+                    ToggleTutorialEnabled();
+                }
+            }
+            else if (_state == GameState.Credits)
+            {
+                if (keyEvent.Keycode == Key.Escape || keyEvent.Keycode == Key.B || keyEvent.Keycode == Key.Enter || keyEvent.Keycode == Key.Space)
+                {
+                    OpenSettings();
                 }
             }
             else if (_state == GameState.Store)
@@ -1192,9 +1384,39 @@ public partial class Main : Node2D
                     }
                     else if (_state == GameState.Settings)
                     {
-                        if (_settingsExitBtnRect.HasPoint(m))
+                        if (_origSettingsBackRect.HasPoint(m))
                         {
                             StartMenu();
+                        }
+                        else if (_origSettingsHelpRect.HasPoint(m))
+                        {
+                            OpenHelp();
+                        }
+                        else if (_origSettingsSoundRect.HasPoint(m))
+                        {
+                            ToggleSoundMuted();
+                        }
+                        else if (_origSettingsCreditsRect.HasPoint(m))
+                        {
+                            OpenCredits();
+                        }
+                        else if (_origSettingsGraphicsRect.HasPoint(m))
+                        {
+                            OpenGraphicsSettings(GameState.Settings);
+                        }
+                    }
+                    else if (_state == GameState.GraphicsSettings)
+                    {
+                        if (_settingsExitBtnRect.HasPoint(m))
+                        {
+                            if (_graphicsReturnState == GameState.Settings)
+                            {
+                                OpenSettings();
+                            }
+                            else
+                            {
+                                StartMenu();
+                            }
                         }
                         else
                         {
@@ -1213,6 +1435,32 @@ public partial class Main : Node2D
                                     break;
                                 }
                             }
+                        }
+                    }
+                    else if (_state == GameState.Help)
+                    {
+                        if (_helpBackBtnRect.HasPoint(m))
+                        {
+                            OpenSettings();
+                        }
+                        else if (_helpLeftBtnRect.HasPoint(m))
+                        {
+                            _helpPageIndex = (_helpPageIndex + HelpPageFrames.Length - 1) % HelpPageFrames.Length;
+                        }
+                        else if (_helpRightBtnRect.HasPoint(m))
+                        {
+                            _helpPageIndex = (_helpPageIndex + 1) % HelpPageFrames.Length;
+                        }
+                        else if (_helpTutorialBtnRect.HasPoint(m))
+                        {
+                            ToggleTutorialEnabled();
+                        }
+                    }
+                    else if (_state == GameState.Credits)
+                    {
+                        if (_creditsBackBtnRect.HasPoint(m))
+                        {
+                            OpenSettings();
                         }
                     }
                     else if (_state == GameState.Store)
@@ -1349,9 +1597,39 @@ public partial class Main : Node2D
                 }
                 else if (_state == GameState.Settings)
                 {
-                    if (_settingsExitBtnRect.HasPoint(tPos))
+                    if (_origSettingsBackRect.HasPoint(tPos))
                     {
                         StartMenu();
+                    }
+                    else if (_origSettingsHelpRect.HasPoint(tPos))
+                    {
+                        OpenHelp();
+                    }
+                    else if (_origSettingsSoundRect.HasPoint(tPos))
+                    {
+                        ToggleSoundMuted();
+                    }
+                    else if (_origSettingsCreditsRect.HasPoint(tPos))
+                    {
+                        OpenCredits();
+                    }
+                    else if (_origSettingsGraphicsRect.HasPoint(tPos))
+                    {
+                        OpenGraphicsSettings(GameState.Settings);
+                    }
+                }
+                else if (_state == GameState.GraphicsSettings)
+                {
+                    if (_settingsExitBtnRect.HasPoint(tPos))
+                    {
+                        if (_graphicsReturnState == GameState.Settings)
+                        {
+                            OpenSettings();
+                        }
+                        else
+                        {
+                            StartMenu();
+                        }
                     }
                     else
                     {
@@ -1370,6 +1648,32 @@ public partial class Main : Node2D
                                 break;
                             }
                         }
+                    }
+                }
+                else if (_state == GameState.Help)
+                {
+                    if (_helpBackBtnRect.HasPoint(tPos))
+                    {
+                        OpenSettings();
+                    }
+                    else if (_helpLeftBtnRect.HasPoint(tPos))
+                    {
+                        _helpPageIndex = (_helpPageIndex + HelpPageFrames.Length - 1) % HelpPageFrames.Length;
+                    }
+                    else if (_helpRightBtnRect.HasPoint(tPos))
+                    {
+                        _helpPageIndex = (_helpPageIndex + 1) % HelpPageFrames.Length;
+                    }
+                    else if (_helpTutorialBtnRect.HasPoint(tPos))
+                    {
+                        ToggleTutorialEnabled();
+                    }
+                }
+                else if (_state == GameState.Credits)
+                {
+                    if (_creditsBackBtnRect.HasPoint(tPos))
+                    {
+                        OpenSettings();
                     }
                 }
                 else if (_state == GameState.Store)
@@ -1589,6 +1893,40 @@ public partial class Main : Node2D
             {
                 StartMenu();
             }
+            else if (leftJust)
+            {
+                _origSettingsSelectedIndex = (_origSettingsSelectedIndex + 4) % 5;
+            }
+            else if (rightJust)
+            {
+                _origSettingsSelectedIndex = (_origSettingsSelectedIndex + 1) % 5;
+            }
+            else if (upJust)
+            {
+                _origSettingsSelectedIndex = _origSettingsSelectedIndex == 3 ? 1 : 3;
+            }
+            else if (downJust)
+            {
+                _origSettingsSelectedIndex = _origSettingsSelectedIndex < 3 ? 3 : 4;
+            }
+            else if (confirmJust)
+            {
+                ExecuteOrigSettingsSelection();
+            }
+        }
+        else if (_state == GameState.GraphicsSettings)
+        {
+            if (cancelJust || startJust)
+            {
+                if (_graphicsReturnState == GameState.Settings)
+                {
+                    OpenSettings();
+                }
+                else
+                {
+                    StartMenu();
+                }
+            }
             else if (upJust)
             {
                 _settingsSelectedIndex = (_settingsSelectedIndex + SettingsRowLabels.Length - 1) % SettingsRowLabels.Length;
@@ -1604,6 +1942,28 @@ public partial class Main : Node2D
             else if (rightJust || confirmJust)
             {
                 AdjustSettingRow(_settingsSelectedIndex, 1);
+            }
+        }
+        else if (_state == GameState.Help)
+        {
+            if (cancelJust || startJust || confirmJust)
+            {
+                OpenSettings();
+            }
+            else if (leftJust)
+            {
+                _helpPageIndex = (_helpPageIndex + HelpPageFrames.Length - 1) % HelpPageFrames.Length;
+            }
+            else if (rightJust)
+            {
+                _helpPageIndex = (_helpPageIndex + 1) % HelpPageFrames.Length;
+            }
+        }
+        else if (_state == GameState.Credits)
+        {
+            if (cancelJust || startJust || confirmJust)
+            {
+                OpenSettings();
             }
         }
         else if (_state == GameState.Playing)
@@ -1765,7 +2125,7 @@ public partial class Main : Node2D
                 StartMenu();
             }
         }
-        else if (_state == GameState.Menu || _state == GameState.Store || _state == GameState.Settings)
+        else if (_state == GameState.Menu || _state == GameState.Store || _state == GameState.Settings || _state == GameState.GraphicsSettings || _state == GameState.Help || _state == GameState.Credits)
         {
             _prevBgXMountains = _bgXMountains;
             _prevBgXHills = _bgXHills;
@@ -2125,7 +2485,7 @@ public partial class Main : Node2D
         float alpha = _state == GameState.Playing ? _clock.SubFrameInterpolation : 1.0f;
         DrawParallax(canvas, _currentLogicalW, _currentLogicalH, alpha);
 
-        if (_state == GameState.Menu || _state == GameState.Store || _state == GameState.Settings)
+        if (_state == GameState.Menu || _state == GameState.Store || _state == GameState.Settings || _state == GameState.GraphicsSettings || _state == GameState.Help || _state == GameState.Credits)
         {
             float cx = _currentLogicalW * 0.5f;
             float groundY = _currentGroundY;
@@ -2277,7 +2637,19 @@ public partial class Main : Node2D
         }
         else if (_state == GameState.Settings)
         {
-            DrawSettingsSprites(canvas, vpW, vpH, uiScale, safe);
+            DrawOriginalSettingsSprites(canvas, vpW, vpH, uiScale, safe);
+        }
+        else if (_state == GameState.GraphicsSettings)
+        {
+            DrawGraphicsSettingsSprites(canvas, vpW, vpH, uiScale, safe);
+        }
+        else if (_state == GameState.Help)
+        {
+            DrawHelpSprites(canvas, vpW, vpH, uiScale, safe);
+        }
+        else if (_state == GameState.Credits)
+        {
+            DrawCreditsSprites(canvas, vpW, vpH, uiScale, safe);
         }
         else if (_state == GameState.Playing || _state == GameState.Paused)
         {
@@ -2485,44 +2857,11 @@ public partial class Main : Node2D
             canvas.DrawString(hvdMed, new Vector2(safe.Position.X + 56.0f * uiScale, safe.Position.Y + 88.0f * uiScale), _cachedMenuWingsStr, HorizontalAlignment.Left, -1.0f, menuStatSz, Colors.White);
 
             int storeLblSz = Mathf.Max(14, Mathf.RoundToInt(28.0f * uiScale));
-            Vector2 stSz = hvdMed.GetStringSize("STORE", HorizontalAlignment.Left, -1.0f, storeLblSz);
-            canvas.DrawString(hvdMed, new Vector2(_storeBtnRect.Position.X + (_storeBtnRect.Size.X - stSz.X) * 0.5f, _storeBtnRect.End.Y + 30.0f * uiScale), "STORE", HorizontalAlignment.Left, -1.0f, storeLblSz, Colors.White);
+            Vector2 stSz = hvdBig.GetStringSize("STORE", HorizontalAlignment.Left, -1.0f, storeLblSz);
+            DrawShadowedString(canvas, hvdBig, new Vector2(_storeBtnRect.Position.X + (_storeBtnRect.Size.X - stSz.X) * 0.5f, _storeBtnRect.End.Y + 32.0f * uiScale), "STORE", storeLblSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.65f);
 
-            Vector2 optSz = hvdMed.GetStringSize("SETTINGS", HorizontalAlignment.Left, -1.0f, storeLblSz);
-            canvas.DrawString(hvdMed, new Vector2(_settingsBtnRect.Position.X + (_settingsBtnRect.Size.X - optSz.X) * 0.5f, _settingsBtnRect.End.Y + 30.0f * uiScale), "SETTINGS", HorizontalAlignment.Left, -1.0f, storeLblSz, Colors.White);
-
-            float btnW = 420.0f * uiScale;
-            float btnH = 56.0f * uiScale;
-            float hintY = safe.End.Y - 14.0f * uiScale;
-            float btnY = hintY - 44.0f * uiScale - btnH;
-            _keybindBtnRect = new Rect2(cx - btnW * 0.5f, btnY, btnW, btnH);
-
-            Color btnBg;
-            Color btnBorder;
-            Color textCol;
-            switch (_captureState)
-            {
-                case KeyCaptureState.AwaitingKey:
-                    btnBg = new Color(0.35f, 0.22f, 0.05f, 0.92f);
-                    btnBorder = Colors.Yellow;
-                    textCol = Colors.Yellow;
-                    break;
-                case KeyCaptureState.Confirmed:
-                    btnBg = new Color(0.08f, 0.28f, 0.10f, 0.92f);
-                    btnBorder = Colors.LimeGreen;
-                    textCol = Colors.LimeGreen;
-                    break;
-                case KeyCaptureState.Cancelled:
-                    btnBg = new Color(0.32f, 0.10f, 0.10f, 0.92f);
-                    btnBorder = Colors.IndianRed;
-                    textCol = Colors.LightPink;
-                    break;
-                default:
-                    btnBg = new Color(0.18f, 0.12f, 0.08f, 0.90f);
-                    btnBorder = Colors.Gold;
-                    textCol = Colors.White;
-                    break;
-            }
+            Vector2 optSz = hvdBig.GetStringSize("SETTINGS", HorizontalAlignment.Left, -1.0f, storeLblSz);
+            DrawShadowedString(canvas, hvdBig, new Vector2(_settingsBtnRect.Position.X + (_settingsBtnRect.Size.X - optSz.X) * 0.5f, _settingsBtnRect.End.Y + 32.0f * uiScale), "SETTINGS", storeLblSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.65f);
 
             Key primaryKey = _inputConfig.PrimaryJumpKey;
             if (_captureState != _cachedBindState || primaryKey != _cachedBindKey)
@@ -2538,23 +2877,54 @@ public partial class Main : Node2D
                 };
             }
 
-            canvas.DrawRect(_keybindBtnRect, btnBg, true);
-            canvas.DrawRect(_keybindBtnRect, btnBorder, false, 3.0f * uiScale);
+            int bindFontSz = Mathf.Max(16, Mathf.RoundToInt(28.0f * uiScale));
+            Vector2 bSz = hvdBig.GetStringSize(_cachedBindText, HorizontalAlignment.Left, -1.0f, bindFontSz);
+            float btnW = Mathf.Max(430.0f * uiScale, bSz.X + 76.0f * uiScale);
+            float btnH = 62.0f * uiScale;
+            float hintY = safe.End.Y - 14.0f * uiScale;
+            float btnY = hintY - 46.0f * uiScale - btnH;
+            _keybindBtnRect = new Rect2(cx - btnW * 0.5f, btnY, btnW, btnH);
 
-            int bindFontSz = Mathf.Max(14, Mathf.RoundToInt(24.0f * uiScale));
-            Vector2 bSz = hvdWhite.GetStringSize(_cachedBindText, HorizontalAlignment.Left, -1.0f, bindFontSz);
-            canvas.DrawString(hvdWhite, new Vector2(_keybindBtnRect.Position.X + (_keybindBtnRect.Size.X - bSz.X) * 0.5f, _keybindBtnRect.Position.Y + (_keybindBtnRect.Size.Y + bSz.Y * 0.65f) * 0.5f), _cachedBindText, HorizontalAlignment.Left, -1.0f, bindFontSz, textCol);
+            bool keyHov = _keybindBtnRect.HasPoint(_mousePos);
+            Color btnBg;
+            Color btnBorder;
+            Color textCol;
+            switch (_captureState)
+            {
+                case KeyCaptureState.AwaitingKey:
+                    btnBg = new Color(0.42f, 0.24f, 0.05f, 0.95f);
+                    btnBorder = Colors.Yellow;
+                    textCol = new Color(1.15f, 1.15f, 0.85f);
+                    break;
+                case KeyCaptureState.Confirmed:
+                    btnBg = new Color(0.14f, 0.36f, 0.12f, 0.95f);
+                    btnBorder = Colors.LimeGreen;
+                    textCol = new Color(0.80f, 1.15f, 0.80f);
+                    break;
+                case KeyCaptureState.Cancelled:
+                    btnBg = new Color(0.40f, 0.12f, 0.10f, 0.95f);
+                    btnBorder = Colors.IndianRed;
+                    textCol = new Color(1.15f, 0.78f, 0.78f);
+                    break;
+                default:
+                    btnBg = keyHov ? new Color(0.52f, 0.28f, 0.06f, 0.96f) : new Color(0.42f, 0.22f, 0.05f, 0.94f);
+                    btnBorder = keyHov ? Colors.Yellow : Colors.Gold;
+                    textCol = Colors.White;
+                    break;
+            }
+
+            DrawCartoonButton(canvas, _keybindBtnRect, _cachedBindText, keyHov || _captureState == KeyCaptureState.AwaitingKey, hvdBig, bindFontSz, uiScale, btnBg, btnBorder, textCol);
 
             if (primaryKey != _cachedHintKey || string.IsNullOrEmpty(_cachedHintText))
             {
                 _cachedHintKey = primaryKey;
-                _cachedHintText = $"[A]/[Left]: Monkey   |   [D]/[Right]: Pig   |   [{_inputConfig.GetPrimaryJumpKeyName()}]/Click: Smart Jump   |   [S] Store   |   [O] Settings   |   [K] Remap   |   [F3] Telemetry   |   [ESC] Quit";
+                _cachedHintText = $"[A]/[Left]: Monkey   |   [D]/[Right]: Pig   |   [{_inputConfig.GetPrimaryJumpKeyName()}]/Click: Smart Jump   |   [S] Store   |   [O] Settings   |   [G] Graphics   |   [K] Remap   |   [ESC] Quit";
             }
 
-            int hintFontSz = Mathf.Max(14, Mathf.RoundToInt(24.0f * uiScale));
-            Vector2 hSz = tektonFont.GetStringSize(_cachedHintText, HorizontalAlignment.Left, -1.0f, hintFontSz);
-            canvas.DrawString(tektonFont, new Vector2(cx - hSz.X * 0.5f + 1.5f * uiScale, hintY + 1.5f * uiScale), _cachedHintText, HorizontalAlignment.Left, -1.0f, hintFontSz, new Color(0.0f, 0.0f, 0.0f, 0.75f));
-            canvas.DrawString(tektonFont, new Vector2(cx - hSz.X * 0.5f, hintY), _cachedHintText, HorizontalAlignment.Left, -1.0f, hintFontSz, Colors.White);
+            int baseHintSz = Mathf.Max(14, Mathf.RoundToInt(22.0f * uiScale));
+            int hintFontSz = FitFontSize(hvdBig, _cachedHintText, baseHintSz, safe.Size.X - 24.0f * uiScale, 12);
+            Vector2 hSz = hvdBig.GetStringSize(_cachedHintText, HorizontalAlignment.Left, -1.0f, hintFontSz);
+            DrawShadowedString(canvas, hvdBig, new Vector2(cx - hSz.X * 0.5f, hintY), _cachedHintText, hintFontSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.72f);
         }
         else if (_state == GameState.Store)
         {
@@ -2562,7 +2932,19 @@ public partial class Main : Node2D
         }
         else if (_state == GameState.Settings)
         {
-            DrawSettingsText(canvas, vpW, vpH, uiScale, safe, hvdBig, hvdMed, hvdWhite, tektonFont);
+            DrawOriginalSettingsText(canvas, vpW, vpH, uiScale, safe, hvdBig);
+        }
+        else if (_state == GameState.GraphicsSettings)
+        {
+            DrawGraphicsSettingsText(canvas, vpW, vpH, uiScale, safe, hvdBig);
+        }
+        else if (_state == GameState.Help)
+        {
+            DrawHelpText(canvas, vpW, vpH, uiScale, safe, hvdBig);
+        }
+        else if (_state == GameState.Credits)
+        {
+            DrawCreditsText(canvas, vpW, vpH, uiScale, safe, hvdBig);
         }
         else if (_state == GameState.Playing || _state == GameState.Paused)
         {
@@ -2687,12 +3069,67 @@ public partial class Main : Node2D
         DrawPauseButton(canvas, _quitPauseBtnRect, "MAIN MENU", quitHov, hvdMed, btnFontSz, uiScale);
     }
 
+    private static void DrawShadowedString(
+        CanvasItem canvas,
+        Font font,
+        Vector2 pos,
+        string text,
+        int fontSize,
+        Color color,
+        Vector2 shadowOffset,
+        float shadowAlpha = 0.68f)
+    {
+        canvas.DrawString(font, pos + shadowOffset, text, HorizontalAlignment.Left, -1.0f, fontSize, new Color(0.0f, 0.0f, 0.0f, shadowAlpha));
+        canvas.DrawString(font, pos, text, HorizontalAlignment.Left, -1.0f, fontSize, color);
+    }
+
+    private static int FitFontSize(Font font, string text, int baseSize, float maxWidth, int minSize = 12)
+    {
+        if (maxWidth <= 0.0f || string.IsNullOrEmpty(text))
+        {
+            return baseSize;
+        }
+
+        Vector2 measured = font.GetStringSize(text, HorizontalAlignment.Left, -1.0f, baseSize);
+        if (measured.X > maxWidth && measured.X > 1.0f)
+        {
+            return Mathf.Max(minSize, Mathf.FloorToInt(baseSize * (maxWidth / measured.X)));
+        }
+        return baseSize;
+    }
+
+    private static void DrawCartoonButton(
+        CanvasItem canvas,
+        Rect2 rect,
+        string label,
+        bool highlighted,
+        Font font,
+        int baseFontSize,
+        float uiScale,
+        Color fillColor,
+        Color borderColor,
+        Color textColor)
+    {
+        float pad = 3.0f * uiScale;
+        Rect2 outerRect = new Rect2(rect.Position - new Vector2(pad, pad), rect.Size + new Vector2(pad * 2.0f, pad * 2.0f));
+        canvas.DrawRect(outerRect, new Color(0.22f, 0.11f, 0.03f, 0.95f), true);
+        canvas.DrawRect(rect, fillColor, true);
+        Rect2 glossRect = new Rect2(rect.Position.X + 2.0f * uiScale, rect.Position.Y + 2.0f * uiScale, Mathf.Max(0.0f, rect.Size.X - 4.0f * uiScale), rect.Size.Y * 0.38f);
+        canvas.DrawRect(glossRect, new Color(1.0f, 0.92f, 0.65f, highlighted ? 0.18f : 0.11f), true);
+        canvas.DrawRect(rect, borderColor, false, (highlighted ? 3.8f : 2.8f) * uiScale);
+
+        int fitSz = FitFontSize(font, label, baseFontSize, rect.Size.X - 24.0f * uiScale, 12);
+        Vector2 sz = font.GetStringSize(label, HorizontalAlignment.Left, -1.0f, fitSz);
+        Vector2 textPos = new Vector2(rect.Position.X + (rect.Size.X - sz.X) * 0.5f, rect.Position.Y + (rect.Size.Y + sz.Y * 0.56f) * 0.5f);
+        DrawShadowedString(canvas, font, textPos, label, fitSz, textColor, new Vector2(2.0f, 2.0f) * uiScale, 0.70f);
+    }
+
     private static void DrawPauseButton(CanvasItem canvas, Rect2 rect, string label, bool highlighted, Font font, int fontSize, float uiScale)
     {
-        canvas.DrawRect(rect, highlighted ? new Color(0.38f, 0.25f, 0.12f) : new Color(0.24f, 0.16f, 0.08f), true);
-        canvas.DrawRect(rect, highlighted ? Colors.Yellow : Colors.Gold, false, (highlighted ? 4.5f : 3.0f) * uiScale);
-        Vector2 sz = font.GetStringSize(label, HorizontalAlignment.Left, -1.0f, fontSize);
-        canvas.DrawString(font, new Vector2(rect.Position.X + (rect.Size.X - sz.X) * 0.5f, rect.Position.Y + (rect.Size.Y + sz.Y * 0.55f) * 0.5f), label, HorizontalAlignment.Left, -1.0f, fontSize, highlighted ? Colors.Yellow : Colors.White);
+        Color fill = highlighted ? new Color(0.52f, 0.28f, 0.06f, 0.96f) : new Color(0.40f, 0.21f, 0.05f, 0.94f);
+        Color border = highlighted ? Colors.Yellow : Colors.Gold;
+        Color textCol = highlighted ? new Color(1.15f, 1.15f, 0.90f) : Colors.White;
+        DrawCartoonButton(canvas, rect, label, highlighted, font, fontSize, uiScale, fill, border, textCol);
     }
 
     private void DrawGameOverText(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe, Font hvdMed, Font hvdSmall, Font tektonFont)
@@ -3034,16 +3471,226 @@ public partial class Main : Node2D
         canvas.DrawString(tektonFont, new Vector2(centerX - shSz.X * 0.5f, footerY), storeHint, HorizontalAlignment.Left, -1.0f, footerFontSz, Colors.White);
     }
 
-    private void ComputeSettingsPanelLayout(float vpW, float vpH, float uiScale, Rect2 safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH)
+    private void ComputeOriginalSettingsLayout(float vpW, float vpH, float uiScale, Rect2 safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH)
     {
-        panelScale = Mathf.Min(vpW / 1920.0f, vpH / 1080.0f) * 3.6f;
-        panelW = 340.0f * panelScale;
-        panelH = 248.0f * panelScale;
+        panelScale = Mathf.Min(vpW / 1920.0f, vpH / 1080.0f) * 3.5f;
+        panelW = 300.0f * panelScale;
+        panelH = 216.0f * panelScale;
         panelX = (vpW - panelW) * 0.5f;
         panelY = Mathf.Max(safe.Position.Y + 24.0f * uiScale, (vpH - panelH) * 0.5f - 8.0f * uiScale);
     }
 
-    private void DrawSettingsSprites(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe)
+    private void DrawOriginalSettingsSprites(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe)
+    {
+        canvas.DrawRect(new Rect2(0.0f, 0.0f, vpW, vpH), new Color(0.0f, 0.0f, 0.0f, 0.65f));
+
+        ComputeOriginalSettingsLayout(vpW, vpH, uiScale, safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH);
+
+        Texture2D bgSpr = _assetMgr.GetTexture("store_background.png", StoreCatalog.StoreSheet);
+        if (bgSpr != null)
+        {
+            canvas.DrawTextureRect(bgSpr, new Rect2(panelX, panelY, panelW, panelH), false);
+        }
+
+        float centerX = panelX + panelW * 0.5f;
+        float iconSz = 56.0f * panelScale;
+        float iconGap = 24.0f * panelScale;
+        float rowY = panelY + 56.0f * panelScale;
+
+        _origSettingsHelpRect = new Rect2(centerX - iconSz * 1.5f - iconGap, rowY, iconSz, iconSz);
+        _origSettingsSoundRect = new Rect2(centerX - iconSz * 0.5f, rowY, iconSz, iconSz);
+        _origSettingsCreditsRect = new Rect2(centerX + iconSz * 0.5f + iconGap, rowY, iconSz, iconSz);
+
+        bool helpActive = _origSettingsHelpRect.HasPoint(_mousePos) || _origSettingsSelectedIndex == 0;
+        bool soundActive = _origSettingsSoundRect.HasPoint(_mousePos) || _origSettingsSelectedIndex == 1;
+        bool creditsActive = _origSettingsCreditsRect.HasPoint(_mousePos) || _origSettingsSelectedIndex == 2;
+
+        Texture2D helpSpr = _assetMgr.GetTexture("help_btn.png", "menus/ui_sprite_sheet.kss");
+        if (helpSpr != null)
+        {
+            Rect2 r = helpActive ? new Rect2(_origSettingsHelpRect.Position - new Vector2(3.0f, 3.0f) * uiScale, _origSettingsHelpRect.Size + new Vector2(6.0f, 6.0f) * uiScale) : _origSettingsHelpRect;
+            canvas.DrawTextureRect(helpSpr, r, false, helpActive ? new Color(1.12f, 1.12f, 1.12f) : Colors.White);
+        }
+
+        string soundFrame = _inputConfig.SoundMuted ? "sound_off_btn.png" : "sound_btn.png";
+        Texture2D soundSpr = _assetMgr.GetTexture(soundFrame, "menus/ui_sprite_sheet.kss");
+        if (soundSpr != null)
+        {
+            Rect2 r = soundActive ? new Rect2(_origSettingsSoundRect.Position - new Vector2(3.0f, 3.0f) * uiScale, _origSettingsSoundRect.Size + new Vector2(6.0f, 6.0f) * uiScale) : _origSettingsSoundRect;
+            canvas.DrawTextureRect(soundSpr, r, false, soundActive ? new Color(1.12f, 1.12f, 1.12f) : Colors.White);
+        }
+
+        Texture2D infoSpr = _assetMgr.GetTexture("info_btn.png", "menus/ui_sprite_sheet.kss");
+        if (infoSpr != null)
+        {
+            Rect2 r = creditsActive ? new Rect2(_origSettingsCreditsRect.Position - new Vector2(3.0f, 3.0f) * uiScale, _origSettingsCreditsRect.Size + new Vector2(6.0f, 6.0f) * uiScale) : _origSettingsCreditsRect;
+            canvas.DrawTextureRect(infoSpr, r, false, creditsActive ? new Color(1.12f, 1.12f, 1.12f) : Colors.White);
+        }
+
+        float gfxW = 196.0f * panelScale;
+        float gfxH = 28.0f * panelScale;
+        _origSettingsGraphicsRect = new Rect2(centerX - gfxW * 0.5f, panelY + 146.0f * panelScale, gfxW, gfxH);
+
+        float backSz = 38.0f * panelScale;
+        _origSettingsBackRect = new Rect2(panelX + 14.0f * panelScale, panelY + panelH - backSz - 12.0f * panelScale, backSz, backSz);
+        bool backActive = _origSettingsBackRect.HasPoint(_mousePos) || _origSettingsSelectedIndex == 4;
+        Texture2D backSpr = _assetMgr.GetTexture("back_btn.png", "menus/ui_sprite_sheet.kss");
+        if (backSpr != null)
+        {
+            Rect2 r = backActive ? new Rect2(_origSettingsBackRect.Position - new Vector2(2.0f, 2.0f) * uiScale, _origSettingsBackRect.Size + new Vector2(4.0f, 4.0f) * uiScale) : _origSettingsBackRect;
+            canvas.DrawTextureRect(backSpr, r, false, backActive ? new Color(1.12f, 1.12f, 1.12f) : Colors.White);
+        }
+    }
+
+    private void DrawOriginalSettingsText(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe, Font hvdBig)
+    {
+        ComputeOriginalSettingsLayout(vpW, vpH, uiScale, safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH);
+        float centerX = panelX + panelW * 0.5f;
+
+        int titleSz = Mathf.Max(18, Mathf.RoundToInt(18.0f * panelScale));
+        string title = "SETTINGS";
+        Vector2 tSz = hvdBig.GetStringSize(title, HorizontalAlignment.Left, -1.0f, titleSz);
+        DrawShadowedString(canvas, hvdBig, new Vector2(centerX - tSz.X * 0.5f, panelY + 38.0f * panelScale), title, titleSz, Colors.White, new Vector2(2.5f, 2.5f) * uiScale);
+
+        int iconLblSz = Mathf.Max(12, Mathf.RoundToInt(10.0f * panelScale));
+        string soundLbl = _inputConfig.SoundMuted ? "SOUND: OFF" : "SOUND: ON";
+
+        Vector2 hSz = hvdBig.GetStringSize("HELP", HorizontalAlignment.Left, -1.0f, iconLblSz);
+        DrawShadowedString(canvas, hvdBig, new Vector2(_origSettingsHelpRect.Position.X + (_origSettingsHelpRect.Size.X - hSz.X) * 0.5f, _origSettingsHelpRect.End.Y + 14.0f * panelScale), "HELP", iconLblSz, _origSettingsSelectedIndex == 0 ? new Color(1.15f, 1.15f, 0.85f) : Colors.White, new Vector2(1.5f, 1.5f) * uiScale);
+
+        Vector2 sSz = hvdBig.GetStringSize(soundLbl, HorizontalAlignment.Left, -1.0f, iconLblSz);
+        DrawShadowedString(canvas, hvdBig, new Vector2(_origSettingsSoundRect.Position.X + (_origSettingsSoundRect.Size.X - sSz.X) * 0.5f, _origSettingsSoundRect.End.Y + 14.0f * panelScale), soundLbl, iconLblSz, _origSettingsSelectedIndex == 1 ? new Color(1.15f, 1.15f, 0.85f) : Colors.White, new Vector2(1.5f, 1.5f) * uiScale);
+
+        Vector2 cSz = hvdBig.GetStringSize("CREDITS", HorizontalAlignment.Left, -1.0f, iconLblSz);
+        DrawShadowedString(canvas, hvdBig, new Vector2(_origSettingsCreditsRect.Position.X + (_origSettingsCreditsRect.Size.X - cSz.X) * 0.5f, _origSettingsCreditsRect.End.Y + 14.0f * panelScale), "CREDITS", iconLblSz, _origSettingsSelectedIndex == 2 ? new Color(1.15f, 1.15f, 0.85f) : Colors.White, new Vector2(1.5f, 1.5f) * uiScale);
+
+        bool gfxActive = _origSettingsGraphicsRect.HasPoint(_mousePos) || _origSettingsSelectedIndex == 3;
+        Color gfxFill = gfxActive ? new Color(0.52f, 0.28f, 0.06f, 0.96f) : new Color(0.40f, 0.21f, 0.05f, 0.94f);
+        Color gfxBorder = gfxActive ? Colors.Yellow : Colors.Gold;
+        Color gfxTextCol = gfxActive ? new Color(1.15f, 1.15f, 0.88f) : Colors.White;
+        int gfxFontSz = Mathf.Max(14, Mathf.RoundToInt(11.5f * panelScale));
+        DrawCartoonButton(canvas, _origSettingsGraphicsRect, "GRAPHICS & HARDWARE", gfxActive, hvdBig, gfxFontSz, uiScale, gfxFill, gfxBorder, gfxTextCol);
+
+        int baseHintSz = Mathf.Max(14, Mathf.RoundToInt(22.0f * uiScale));
+        string hint = "[H] Help   |   [M] Sound   |   [C] Credits   |   [G] Graphics & Hardware   |   [ESC] Back";
+        int hintSz = FitFontSize(hvdBig, hint, baseHintSz, safe.Size.X - 24.0f * uiScale, 12);
+        Vector2 hintVec = hvdBig.GetStringSize(hint, HorizontalAlignment.Left, -1.0f, hintSz);
+        float footerY = Mathf.Min(safe.End.Y - 12.0f * uiScale, panelY + panelH + 40.0f * uiScale);
+        DrawShadowedString(canvas, hvdBig, new Vector2(centerX - hintVec.X * 0.5f, footerY), hint, hintSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.72f);
+    }
+
+    private void DrawHelpSprites(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe)
+    {
+        canvas.DrawRect(new Rect2(0.0f, 0.0f, vpW, vpH), new Color(0.0f, 0.0f, 0.0f, 0.68f));
+
+        ComputeOriginalSettingsLayout(vpW, vpH, uiScale, safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH);
+        float centerX = panelX + panelW * 0.5f;
+
+        SpriteFrameData pageSpr = _assetMgr.GetFrame(HelpPageFrames[_helpPageIndex], "menus/ui_sprite_sheet.kss");
+        if (pageSpr?.Texture != null)
+        {
+            Vector2 drawSz = pageSpr.DrawSize * (panelScale * 0.82f);
+            Vector2 drawPos = new Vector2(centerX - drawSz.X * 0.5f, panelY + 24.0f * panelScale);
+            canvas.DrawTextureRect(pageSpr.Texture, new Rect2(drawPos, drawSz), false);
+        }
+
+        float arrowW = 28.0f * panelScale;
+        float arrowH = 44.0f * panelScale;
+        float arrowY = panelY + 94.0f * panelScale;
+        _helpLeftBtnRect = new Rect2(panelX - arrowW - 8.0f * panelScale, arrowY, arrowW, arrowH);
+        _helpRightBtnRect = new Rect2(panelX + panelW + 8.0f * panelScale, arrowY, arrowW, arrowH);
+
+        Texture2D leftSpr = _assetMgr.GetTexture("arrow_left.png", StoreCatalog.StoreSheet);
+        if (leftSpr != null)
+        {
+            canvas.DrawTextureRect(leftSpr, _helpLeftBtnRect, false, _helpLeftBtnRect.HasPoint(_mousePos) ? new Color(1.12f, 1.12f, 1.12f) : Colors.White);
+        }
+        Texture2D rightSpr = _assetMgr.GetTexture("arrow_right.png", StoreCatalog.StoreSheet);
+        if (rightSpr != null)
+        {
+            canvas.DrawTextureRect(rightSpr, _helpRightBtnRect, false, _helpRightBtnRect.HasPoint(_mousePos) ? new Color(1.12f, 1.12f, 1.12f) : Colors.White);
+        }
+
+        float tutW = 88.0f * panelScale;
+        float tutH = 39.0f * panelScale;
+        _helpTutorialBtnRect = new Rect2(centerX + 20.0f * panelScale, panelY + panelH - tutH + 8.0f * panelScale, tutW, tutH);
+        string tutFrame = _inputConfig.TutorialEnabled ? "help_on_btn.png" : "help_off_btn.png";
+        Texture2D tutSpr = _assetMgr.GetTexture(tutFrame, "menus/ui_sprite_sheet.kss");
+        if (tutSpr != null)
+        {
+            canvas.DrawTextureRect(tutSpr, _helpTutorialBtnRect, false, _helpTutorialBtnRect.HasPoint(_mousePos) ? new Color(1.1f, 1.1f, 1.1f) : Colors.White);
+        }
+
+        float backSz = 38.0f * panelScale;
+        _helpBackBtnRect = new Rect2(centerX - 96.0f * panelScale, panelY + panelH - backSz + 8.0f * panelScale, backSz, backSz);
+        Texture2D backSpr = _assetMgr.GetTexture("back_btn.png", "menus/ui_sprite_sheet.kss");
+        if (backSpr != null)
+        {
+            canvas.DrawTextureRect(backSpr, _helpBackBtnRect, false, _helpBackBtnRect.HasPoint(_mousePos) ? new Color(1.12f, 1.12f, 1.12f) : Colors.White);
+        }
+    }
+
+    private void DrawHelpText(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe, Font hvdBig)
+    {
+        ComputeOriginalSettingsLayout(vpW, vpH, uiScale, safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH);
+        float centerX = panelX + panelW * 0.5f;
+
+        int pageFontSz = Mathf.Max(14, Mathf.RoundToInt(13.0f * panelScale));
+        string pageTxt = $"HELP ({_helpPageIndex + 1} / {HelpPageFrames.Length})";
+        Vector2 pSz = hvdBig.GetStringSize(pageTxt, HorizontalAlignment.Left, -1.0f, pageFontSz);
+        DrawShadowedString(canvas, hvdBig, new Vector2(centerX - pSz.X * 0.5f, panelY + 14.0f * panelScale), pageTxt, pageFontSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale);
+
+        int baseHintSz = Mathf.Max(14, Mathf.RoundToInt(22.0f * uiScale));
+        string hint = "[LEFT/RIGHT] Page   |   [T] Toggle Tutorial   |   [ESC] Back";
+        int hintSz = FitFontSize(hvdBig, hint, baseHintSz, safe.Size.X - 24.0f * uiScale, 12);
+        Vector2 hSz = hvdBig.GetStringSize(hint, HorizontalAlignment.Left, -1.0f, hintSz);
+        DrawShadowedString(canvas, hvdBig, new Vector2(centerX - hSz.X * 0.5f, safe.End.Y - 12.0f * uiScale), hint, hintSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.72f);
+    }
+
+    private void DrawCreditsSprites(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe)
+    {
+        canvas.DrawRect(new Rect2(0.0f, 0.0f, vpW, vpH), new Color(0.0f, 0.0f, 0.0f, 0.68f));
+
+        ComputeOriginalSettingsLayout(vpW, vpH, uiScale, safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH);
+        float centerX = panelX + panelW * 0.5f;
+
+        SpriteFrameData credSpr = _assetMgr.GetFrame("credits.png", "menus/ui_sprite_sheet.kss");
+        if (credSpr?.Texture != null)
+        {
+            Vector2 drawSz = credSpr.DrawSize * (panelScale * 0.64f);
+            Vector2 drawPos = new Vector2(centerX - drawSz.X * 0.5f, panelY + 8.0f * panelScale);
+            canvas.DrawTextureRect(credSpr.Texture, new Rect2(drawPos, drawSz), false);
+        }
+
+        float backSz = 38.0f * panelScale;
+        _creditsBackBtnRect = new Rect2(centerX - backSz * 0.5f, panelY + panelH - backSz + 10.0f * panelScale, backSz, backSz);
+        Texture2D backSpr = _assetMgr.GetTexture("back_btn.png", "menus/ui_sprite_sheet.kss");
+        if (backSpr != null)
+        {
+            canvas.DrawTextureRect(backSpr, _creditsBackBtnRect, false, _creditsBackBtnRect.HasPoint(_mousePos) ? new Color(1.12f, 1.12f, 1.12f) : Colors.White);
+        }
+    }
+
+    private void DrawCreditsText(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe, Font hvdBig)
+    {
+        float cx = vpW * 0.5f;
+        int baseHintSz = Mathf.Max(14, Mathf.RoundToInt(22.0f * uiScale));
+        string hint = "[ESC] / [SPACE] Back to Settings";
+        int hintSz = FitFontSize(hvdBig, hint, baseHintSz, safe.Size.X - 24.0f * uiScale, 12);
+        Vector2 hSz = hvdBig.GetStringSize(hint, HorizontalAlignment.Left, -1.0f, hintSz);
+        DrawShadowedString(canvas, hvdBig, new Vector2(cx - hSz.X * 0.5f, safe.End.Y - 12.0f * uiScale), hint, hintSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.72f);
+    }
+
+    private void ComputeSettingsPanelLayout(float vpW, float vpH, float uiScale, Rect2 safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH)
+    {
+        panelScale = Mathf.Min(vpW / 1920.0f, vpH / 1080.0f) * 3.6f;
+        panelW = 356.0f * panelScale;
+        panelH = 256.0f * panelScale;
+        panelX = (vpW - panelW) * 0.5f;
+        panelY = Mathf.Max(safe.Position.Y + 24.0f * uiScale, (vpH - panelH) * 0.5f - 8.0f * uiScale);
+    }
+
+    private void DrawGraphicsSettingsSprites(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe)
     {
         canvas.DrawRect(new Rect2(0.0f, 0.0f, vpW, vpH), new Color(0.0f, 0.0f, 0.0f, 0.68f));
 
@@ -3067,12 +3714,12 @@ public partial class Main : Node2D
         Texture2D leftSpr = _assetMgr.GetTexture("arrow_left.png", StoreCatalog.StoreSheet);
         Texture2D rightSpr = _assetMgr.GetTexture("arrow_right.png", StoreCatalog.StoreSheet);
 
-        float rowStartY = panelY + 44.0f * panelScale;
-        float rowH = 20.5f * panelScale;
+        float rowStartY = panelY + 46.0f * panelScale;
+        float rowH = 21.0f * panelScale;
         float rowX = panelX + 18.0f * panelScale;
         float rowW = panelW - 36.0f * panelScale;
-        float arrowW = 11.0f * panelScale;
-        float arrowH = 15.0f * panelScale;
+        float arrowW = 12.0f * panelScale;
+        float arrowH = 16.0f * panelScale;
 
         for (int i = 0; i < SettingsRowLabels.Length; i++)
         {
@@ -3084,12 +3731,12 @@ public partial class Main : Node2D
             bool selected = _settingsSelectedIndex == i;
             if (hovered || selected)
             {
-                canvas.DrawRect(rowRect, new Color(1.0f, 0.85f, 0.25f, hovered ? 0.22f : 0.14f), true);
-                canvas.DrawRect(rowRect, new Color(1.0f, 0.85f, 0.25f, 0.65f), false, 1.2f * uiScale);
+                canvas.DrawRect(rowRect, new Color(0.55f, 0.30f, 0.06f, hovered ? 0.55f : 0.42f), true);
+                canvas.DrawRect(rowRect, Colors.Gold, false, 1.5f * uiScale);
             }
 
             float arrowY = ry + (rowRect.Size.Y - arrowH) * 0.5f;
-            Rect2 lRect = new Rect2(rowX + 148.0f * panelScale, arrowY, arrowW, arrowH);
+            Rect2 lRect = new Rect2(rowX + 150.0f * panelScale, arrowY, arrowW, arrowH);
             Rect2 rRect = new Rect2(rowX + rowW - arrowW - 6.0f * panelScale, arrowY, arrowW, arrowH);
             _settingsLeftRects[i] = lRect;
             _settingsRightRects[i] = rRect;
@@ -3105,7 +3752,7 @@ public partial class Main : Node2D
         }
     }
 
-    private void DrawSettingsText(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe, Font hvdBig, Font hvdMed, Font hvdWhite, Font tektonFont)
+    private void DrawGraphicsSettingsText(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe, Font hvdBig)
     {
         ComputeSettingsPanelLayout(vpW, vpH, uiScale, safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH);
 
@@ -3113,40 +3760,46 @@ public partial class Main : Node2D
         int titleFontSz = Mathf.Max(16, Mathf.RoundToInt(15.0f * panelScale));
         string title = "GRAPHICS & HARDWARE";
         Vector2 titleSz = hvdBig.GetStringSize(title, HorizontalAlignment.Left, -1.0f, titleFontSz);
-        canvas.DrawString(hvdBig, new Vector2(centerX - titleSz.X * 0.5f, panelY + 30.0f * panelScale), title, HorizontalAlignment.Left, -1.0f, titleFontSz, Colors.White);
+        DrawShadowedString(canvas, hvdBig, new Vector2(centerX - titleSz.X * 0.5f, panelY + 32.0f * panelScale), title, titleFontSz, Colors.White, new Vector2(2.2f, 2.2f) * uiScale);
 
-        float rowStartY = panelY + 44.0f * panelScale;
-        float rowH = 20.5f * panelScale;
+        float rowStartY = panelY + 46.0f * panelScale;
+        float rowH = 21.0f * panelScale;
         float rowX = panelX + 18.0f * panelScale;
         float rowW = panelW - 36.0f * panelScale;
-        float arrowW = 11.0f * panelScale;
-        float valAreaLeft = rowX + 148.0f * panelScale + arrowW;
-        float valAreaRight = rowX + rowW - arrowW - 6.0f * panelScale;
+        float arrowW = 12.0f * panelScale;
+        float labelMaxW = 138.0f * panelScale;
+        float valAreaLeft = rowX + 150.0f * panelScale + arrowW + 4.0f * panelScale;
+        float valAreaRight = rowX + rowW - arrowW - 10.0f * panelScale;
+        float valMaxW = Mathf.Max(40.0f, valAreaRight - valAreaLeft);
         float valCenterX = (valAreaLeft + valAreaRight) * 0.5f;
 
-        int labelFontSz = Mathf.Max(12, Mathf.RoundToInt(10.5f * panelScale));
-        int valFontSz = Mathf.Max(12, Mathf.RoundToInt(10.5f * panelScale));
+        int baseRowFontSz = Mathf.Max(12, Mathf.RoundToInt(10.0f * panelScale));
+        Vector2 shadowOff = new Vector2(1.6f, 1.6f) * uiScale;
 
         for (int i = 0; i < SettingsRowLabels.Length; i++)
         {
             float ry = rowStartY + i * rowH;
-            float textY = ry + 13.5f * panelScale;
             bool active = _settingsSelectedIndex == i || _settingsRowRects[i].HasPoint(_mousePos);
-            Color rowColor = active ? Colors.Gold : Colors.White;
+            Color rowColor = active ? new Color(1.16f, 1.16f, 0.88f) : Colors.White;
 
-            canvas.DrawString(hvdWhite, new Vector2(rowX + 8.0f * panelScale, textY), SettingsRowLabels[i], HorizontalAlignment.Left, -1.0f, labelFontSz, rowColor);
+            string labelText = SettingsRowLabels[i];
+            int labelFontSz = FitFontSize(hvdBig, labelText, baseRowFontSz, labelMaxW, 10);
+            Vector2 lSz = hvdBig.GetStringSize(labelText, HorizontalAlignment.Left, -1.0f, labelFontSz);
+            float labelY = ry + ((rowH - 2.0f * panelScale) + lSz.Y * 0.56f) * 0.5f;
+            DrawShadowedString(canvas, hvdBig, new Vector2(rowX + 8.0f * panelScale, labelY), labelText, labelFontSz, rowColor, shadowOff, 0.72f);
 
             string valText = GetSettingValueLabel(i);
-            Vector2 valSz = tektonFont.GetStringSize(valText, HorizontalAlignment.Left, -1.0f, valFontSz);
-            canvas.DrawString(tektonFont, new Vector2(valCenterX - valSz.X * 0.5f + 1.0f * uiScale, textY + 1.0f * uiScale), valText, HorizontalAlignment.Left, -1.0f, valFontSz, new Color(0.0f, 0.0f, 0.0f, 0.75f));
-            canvas.DrawString(tektonFont, new Vector2(valCenterX - valSz.X * 0.5f, textY), valText, HorizontalAlignment.Left, -1.0f, valFontSz, rowColor);
+            int valFontSz = FitFontSize(hvdBig, valText, baseRowFontSz, valMaxW, 10);
+            Vector2 valSz = hvdBig.GetStringSize(valText, HorizontalAlignment.Left, -1.0f, valFontSz);
+            float valY = ry + ((rowH - 2.0f * panelScale) + valSz.Y * 0.56f) * 0.5f;
+            DrawShadowedString(canvas, hvdBig, new Vector2(valCenterX - valSz.X * 0.5f, valY), valText, valFontSz, rowColor, shadowOff, 0.72f);
         }
 
-        int footerFontSz = Mathf.Max(14, Mathf.RoundToInt(24.0f * uiScale));
-        float footerY = Mathf.Min(safe.End.Y - 10.0f * uiScale, panelY + panelH + 36.0f * uiScale);
+        int baseFooterSz = Mathf.Max(14, Mathf.RoundToInt(22.0f * uiScale));
+        float footerY = Mathf.Min(safe.End.Y - 10.0f * uiScale, panelY + panelH + 38.0f * uiScale);
         string settingsHint = "[UP/DOWN] Select   |   [LEFT/RIGHT] Change   |   [F3] Telemetry   |   [ESC] Save & Back";
-        Vector2 shSz = tektonFont.GetStringSize(settingsHint, HorizontalAlignment.Left, -1.0f, footerFontSz);
-        canvas.DrawString(tektonFont, new Vector2(centerX - shSz.X * 0.5f + 1.5f * uiScale, footerY + 1.5f * uiScale), settingsHint, HorizontalAlignment.Left, -1.0f, footerFontSz, new Color(0.0f, 0.0f, 0.0f, 0.75f));
-        canvas.DrawString(tektonFont, new Vector2(centerX - shSz.X * 0.5f, footerY), settingsHint, HorizontalAlignment.Left, -1.0f, footerFontSz, Colors.White);
+        int footerFontSz = FitFontSize(hvdBig, settingsHint, baseFooterSz, safe.Size.X - 24.0f * uiScale, 12);
+        Vector2 shSz = hvdBig.GetStringSize(settingsHint, HorizontalAlignment.Left, -1.0f, footerFontSz);
+        DrawShadowedString(canvas, hvdBig, new Vector2(centerX - shSz.X * 0.5f, footerY), settingsHint, footerFontSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.72f);
     }
 }

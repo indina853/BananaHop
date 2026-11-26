@@ -69,6 +69,8 @@ public sealed class InputBindingConfig
     public bool FullParallax { get; set; } = true;
     public TextureFilterOption TextureFilter { get; set; } = TextureFilterOption.HighQuality;
     public bool ShowTelemetryOverlay { get; set; } = false;
+    public bool SoundMuted { get; set; } = false;
+    public bool TutorialEnabled { get; set; } = true;
 
     public void CycleDisplayMode(int delta)
     {
@@ -553,6 +555,16 @@ public sealed class InputBindingConfig
             {
                 ShowTelemetryOverlay = stEl.GetBoolean();
             }
+
+            if (root.TryGetProperty("sound_muted", out JsonElement smEl) && (smEl.ValueKind == JsonValueKind.True || smEl.ValueKind == JsonValueKind.False))
+            {
+                SoundMuted = smEl.GetBoolean();
+            }
+
+            if (root.TryGetProperty("tutorial_enabled", out JsonElement teEl) && (teEl.ValueKind == JsonValueKind.True || teEl.ValueKind == JsonValueKind.False))
+            {
+                TutorialEnabled = teEl.GetBoolean();
+            }
         }
         catch (Exception ex)
         {
@@ -593,7 +605,9 @@ public sealed class InputBindingConfig
                 particles_enabled = ParticlesEnabled,
                 full_parallax = FullParallax,
                 texture_filter = TextureFilter.ToString(),
-                show_telemetry_overlay = ShowTelemetryOverlay
+                show_telemetry_overlay = ShowTelemetryOverlay,
+                sound_muted = SoundMuted,
+                tutorial_enabled = TutorialEnabled
             };
 
             string json = JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
