@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using Godot;
 
@@ -316,6 +315,7 @@ public partial class Main : Node2D
         _hudTextCanvas.SetDrawCallback(DrawHudTextLayer);
         AddChild(_hudTextCanvas);
 
+        DisplayServer.WindowSetMinSize(new Vector2I(640, 360));
         ApplyHardwareConfig();
         if (_debugOverlay.Visible)
         {
@@ -632,19 +632,7 @@ public partial class Main : Node2D
 
     private void SetMouseState(bool visible)
     {
-        bool shouldConfine;
-        if (_inputConfig.DisplayMode == DisplayModeOption.Fullscreen)
-        {
-            shouldConfine = true;
-        }
-        else if (_inputConfig.DisplayMode == DisplayModeOption.Borderless)
-        {
-            shouldConfine = _state == GameState.Playing;
-        }
-        else
-        {
-            shouldConfine = false;
-        }
+        bool shouldConfine = _state == GameState.Playing && _inputConfig.DisplayMode == DisplayModeOption.Borderless;
 
         if (visible)
         {
@@ -662,7 +650,6 @@ public partial class Main : Node2D
                 Input.MouseMode = target;
             }
         }
-
     }
 
     private void SetStoreFeedback(string text, Color color, float duration = 2.0f)
@@ -871,19 +858,7 @@ public partial class Main : Node2D
         Vector2I screenPos = DisplayServer.ScreenGetPosition(screen);
         Vector2I screenSize = DisplayServer.ScreenGetSize(screen);
 
-        if (_inputConfig.DisplayMode == DisplayModeOption.Fullscreen)
-        {
-            DisplayServer.WindowSetCurrentScreen(screen);
-            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
-            DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, true);
-            if (screenSize.X > 0 && screenSize.Y > 0)
-            {
-                DisplayServer.WindowSetPosition(screenPos);
-                DisplayServer.WindowSetSize(screenSize);
-            }
-            DisplayServer.WindowSetMode(DisplayServer.WindowMode.ExclusiveFullscreen);
-        }
-        else if (_inputConfig.DisplayMode == DisplayModeOption.Borderless)
+        if (_inputConfig.DisplayMode == DisplayModeOption.Borderless)
         {
             DisplayServer.WindowSetCurrentScreen(screen);
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
@@ -942,9 +917,9 @@ public partial class Main : Node2D
 
     private void ToggleFullscreen()
     {
-        _inputConfig.DisplayMode = _inputConfig.DisplayMode == DisplayModeOption.Fullscreen
+        _inputConfig.DisplayMode = _inputConfig.DisplayMode == DisplayModeOption.Borderless
             ? DisplayModeOption.Windowed
-            : DisplayModeOption.Fullscreen;
+            : DisplayModeOption.Borderless;
         ApplyHardwareConfig();
         _inputConfig.Save();
     }
@@ -1115,27 +1090,6 @@ public partial class Main : Node2D
             {
                 _mouseInactiveTimer = 0.0f;
                 SetMouseState(true);
-            }
-
-            if (_inputConfig.DisplayMode == DisplayModeOption.Fullscreen && DisplayServer.WindowIsFocused())
-            {
-                if (mouseMotion.Position.X >= viewW - 1.0f)
-                {
-                    Input.WarpMouse(new Vector2(viewW - 2.0f, Mathf.Clamp(mouseMotion.Position.Y, 1.0f, viewH - 2.0f)));
-                }
-                else if (mouseMotion.Position.X <= 0.0f)
-                {
-                    Input.WarpMouse(new Vector2(1.0f, Mathf.Clamp(mouseMotion.Position.Y, 1.0f, viewH - 2.0f)));
-                }
-
-                if (mouseMotion.Position.Y >= viewH - 1.0f)
-                {
-                    Input.WarpMouse(new Vector2(Mathf.Clamp(mouseMotion.Position.X, 1.0f, viewW - 2.0f), viewH - 2.0f));
-                }
-                else if (mouseMotion.Position.Y <= 0.0f)
-                {
-                    Input.WarpMouse(new Vector2(Mathf.Clamp(mouseMotion.Position.X, 1.0f, viewW - 2.0f), 1.0f));
-                }
             }
         }
         else if (@event is InputEventMouseButton mouseBtn)
@@ -2360,28 +2314,6 @@ public partial class Main : Node2D
         {
             _mouseInactiveTimer = 0.0f;
             SetMouseState(true);
-        }
-
-        if (_inputConfig.DisplayMode == DisplayModeOption.Fullscreen && DisplayServer.WindowIsFocused())
-        {
-            Vector2 mp = GetViewport().GetMousePosition();
-            if (mp.X >= _currentVpW - 1.0f)
-            {
-                Input.WarpMouse(new Vector2(_currentVpW - 2.0f, Mathf.Clamp(mp.Y, 1.0f, _currentVpH - 2.0f)));
-            }
-            else if (mp.X <= 0.0f)
-            {
-                Input.WarpMouse(new Vector2(1.0f, Mathf.Clamp(mp.Y, 1.0f, _currentVpH - 2.0f)));
-            }
-
-            if (mp.Y >= _currentVpH - 1.0f)
-            {
-                Input.WarpMouse(new Vector2(Mathf.Clamp(mp.X, 1.0f, _currentVpW - 2.0f), _currentVpH - 2.0f));
-            }
-            else if (mp.Y <= 0.0f)
-            {
-                Input.WarpMouse(new Vector2(Mathf.Clamp(mp.X, 1.0f, _currentVpW - 2.0f), 1.0f));
-            }
         }
 
         _hero.GroundY = _currentGroundY;

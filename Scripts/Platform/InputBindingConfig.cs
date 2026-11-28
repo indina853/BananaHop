@@ -18,9 +18,8 @@ public enum RemapAction
 
 public enum DisplayModeOption
 {
-    Windowed,
     Borderless,
-    Fullscreen
+    Windowed
 }
 
 public enum TextureFilterOption
@@ -78,7 +77,7 @@ public sealed class InputBindingConfig
 
     public void CycleDisplayMode(int delta)
     {
-        int count = 3;
+        int count = 2;
         int next = ((int)DisplayMode + delta) % count;
         if (next < 0)
         {
@@ -157,8 +156,7 @@ public sealed class InputBindingConfig
         return DisplayMode switch
         {
             DisplayModeOption.Windowed => "Windowed",
-            DisplayModeOption.Borderless => "Borderless",
-            _ => "Fullscreen"
+            _ => "Borderless"
         };
     }
 
@@ -543,6 +541,10 @@ public sealed class InputBindingConfig
                 if (Enum.TryParse(dmEl.GetString(), true, out DisplayModeOption parsedDm))
                 {
                     DisplayMode = parsedDm;
+                }
+                else
+                {
+                    DisplayMode = DisplayModeOption.Borderless;
                 }
             }
 
