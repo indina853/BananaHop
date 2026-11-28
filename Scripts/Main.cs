@@ -38,20 +38,6 @@ public partial class Main : Node2D
     private const float BaseGroundY = 240.0f;
     private const float MouseHideDelay = 1.8f;
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeRect
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-    }
-
-    [DllImport("user32.dll", EntryPoint = "ClipCursor")]
-    private static extern bool ClipCursorRect(ref NativeRect lpRect);
-
-    [DllImport("user32.dll", EntryPoint = "ClipCursor")]
-    private static extern bool ClipCursorRelease(IntPtr lpRect);
 
     private readonly DeterministicClock _clock = new DeterministicClock();
     private readonly Telemetry _telemetry = new Telemetry();
@@ -356,17 +342,6 @@ public partial class Main : Node2D
             _isExiting = true;
             SaveGameData();
             _assetMgr?.StopAllAudio();
-            if (OperatingSystem.IsWindows())
-            {
-                try { ClipCursorRelease(IntPtr.Zero); } catch { }
-            }
-        }
-        else if (what == NotificationApplicationFocusOut || what == NotificationWMWindowFocusOut)
-        {
-            if (OperatingSystem.IsWindows())
-            {
-                try { ClipCursorRelease(IntPtr.Zero); } catch { }
-            }
         }
         else if (what == NotificationApplicationFocusIn || what == NotificationWMWindowFocusIn)
         {
@@ -385,10 +360,6 @@ public partial class Main : Node2D
         SaveGameData();
         _inputConfig.Save();
         _assetMgr?.StopAllAudio();
-        if (OperatingSystem.IsWindows())
-        {
-            try { ClipCursorRelease(IntPtr.Zero); } catch { }
-        }
         GetTree()?.Quit();
     }
 
@@ -692,36 +663,6 @@ public partial class Main : Node2D
             }
         }
 
-        if (OperatingSystem.IsWindows())
-        {
-            try
-            {
-                if (shouldConfine)
-                {
-                    int screen = DisplayServer.WindowGetCurrentScreen();
-                    Vector2I screenPos = DisplayServer.ScreenGetPosition(screen);
-                    Vector2I screenSize = DisplayServer.ScreenGetSize(screen);
-                    if (screenSize.X > 0 && screenSize.Y > 0)
-                    {
-                        NativeRect clip = new NativeRect
-                        {
-                            Left = screenPos.X,
-                            Top = screenPos.Y,
-                            Right = screenPos.X + screenSize.X,
-                            Bottom = screenPos.Y + screenSize.Y
-                        };
-                        ClipCursorRect(ref clip);
-                    }
-                }
-                else
-                {
-                    ClipCursorRelease(IntPtr.Zero);
-                }
-            }
-            catch
-            {
-            }
-        }
     }
 
     private void SetStoreFeedback(string text, Color color, float duration = 2.0f)
@@ -1174,6 +1115,27 @@ public partial class Main : Node2D
             {
                 _mouseInactiveTimer = 0.0f;
                 SetMouseState(true);
+            }
+
+            if (_inputConfig.DisplayMode == DisplayModeOption.Fullscreen && DisplayServer.WindowIsFocused())
+            {
+                if (mouseMotion.Position.X >= viewW - 1.0f)
+                {
+                    Input.WarpMouse(new Vector2(viewW - 2.0f, Mathf.Clamp(mouseMotion.Position.Y, 1.0f, viewH - 2.0f)));
+                }
+                else if (mouseMotion.Position.X <= 0.0f)
+                {
+                    Input.WarpMouse(new Vector2(1.0f, Mathf.Clamp(mouseMotion.Position.Y, 1.0f, viewH - 2.0f)));
+                }
+
+                if (mouseMotion.Position.Y >= viewH - 1.0f)
+                {
+                    Input.WarpMouse(new Vector2(Mathf.Clamp(mouseMotion.Position.X, 1.0f, viewW - 2.0f), viewH - 2.0f));
+                }
+                else if (mouseMotion.Position.Y <= 0.0f)
+                {
+                    Input.WarpMouse(new Vector2(Mathf.Clamp(mouseMotion.Position.X, 1.0f, viewW - 2.0f), 1.0f));
+                }
             }
         }
         else if (@event is InputEventMouseButton mouseBtn)
@@ -2398,6 +2360,28 @@ public partial class Main : Node2D
         {
             _mouseInactiveTimer = 0.0f;
             SetMouseState(true);
+        }
+
+        if (_inputConfig.DisplayMode == DisplayModeOption.Fullscreen && DisplayServer.WindowIsFocused())
+        {
+            Vector2 mp = GetViewport().GetMousePosition();
+            if (mp.X >= _currentVpW - 1.0f)
+            {
+                Input.WarpMouse(new Vector2(_currentVpW - 2.0f, Mathf.Clamp(mp.Y, 1.0f, _currentVpH - 2.0f)));
+            }
+            else if (mp.X <= 0.0f)
+            {
+                Input.WarpMouse(new Vector2(1.0f, Mathf.Clamp(mp.Y, 1.0f, _currentVpH - 2.0f)));
+            }
+
+            if (mp.Y >= _currentVpH - 1.0f)
+            {
+                Input.WarpMouse(new Vector2(Mathf.Clamp(mp.X, 1.0f, _currentVpW - 2.0f), _currentVpH - 2.0f));
+            }
+            else if (mp.Y <= 0.0f)
+            {
+                Input.WarpMouse(new Vector2(Mathf.Clamp(mp.X, 1.0f, _currentVpW - 2.0f), 1.0f));
+            }
         }
 
         _hero.GroundY = _currentGroundY;
