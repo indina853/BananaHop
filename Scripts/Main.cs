@@ -18,7 +18,9 @@ public enum GameState
     Controls,
     Playing,
     Paused,
-    GameOver
+    GameOver,
+    Leaderboard,
+    Account
 }
 
 public enum KeyCaptureState
@@ -49,6 +51,25 @@ public partial class Main : Node2D
     private readonly InputBindingConfig _inputConfig = new InputBindingConfig();
     private readonly InputRouter _inputRouter = new InputRouter();
     private readonly GameSession _session = new GameSession();
+    private readonly AccountManager _accountMgr = new AccountManager();
+    private readonly LeaderboardManager _leaderboardMgr = new LeaderboardManager();
+
+    private Rect2 _menuAccountBtnRect;
+    private Rect2 _menuLeaderboardBtnRect;
+    private Rect2 _leaderboardBackBtnRect;
+    private Rect2 _accountBackBtnRect;
+    private Rect2 _accountGoogleBtnRect;
+    private Rect2 _accountAppleBtnRect;
+    private Rect2 _accountEmailBtnRect;
+    private Rect2 _accountLogoutBtnRect;
+    private Rect2 _accountGuestBtnRect;
+    private Rect2 _gameOverLeaderboardBtnRect;
+    private Rect2 _gameOverAccountBtnRect;
+    private string _accountFeedbackText = "";
+    private Color _accountFeedbackColor = Colors.White;
+    private float _accountFeedbackTimer = 0.0f;
+    private GameState _leaderboardReturnState = GameState.Menu;
+    private GameState _accountReturnState = GameState.Menu;
 
     private CanvasDrawProxy _worldCanvas;
     private CanvasDrawProxy _uiSpriteCanvas;
@@ -496,6 +517,10 @@ public partial class Main : Node2D
             }
 
             _session.SetSavedStats(hs, tc, wings, streak, unlockedCostumes, equippedCostume, totalBananas);
+            if (_accountMgr.IsLoggedIn)
+            {
+                _accountMgr.ApplyToSession(_session);
+            }
         }
         catch (Exception ex)
         {
@@ -539,6 +564,7 @@ public partial class Main : Node2D
             }
             File.WriteAllText(tempPath, json);
             File.Move(tempPath, globalSave, true);
+            _accountMgr.SyncFromSession(_session);
         }
         catch (Exception ex)
         {
@@ -802,6 +828,13 @@ public partial class Main : Node2D
         SetMouseState(true);
         _session.EndRun();
         SaveGameData();
+        _leaderboardMgr.SubmitScore(
+            _accountMgr.CurrentUser?.Id,
+            _accountMgr.CurrentUser?.DisplayName,
+            _session.Score,
+            _session.TotalBananasCollected,
+            _session.EquippedCostumeId
+        );
         _platform.SubmitScore("leaderboard_high_score", _session.HighScore, null);
         _assetMgr.StopMusic();
         _assetMgr.PlaySound("Baby Monkey Outro (v2).wav");
@@ -980,6 +1013,107 @@ public partial class Main : Node2D
         _inputRouter.Reset();
         _mouseInactiveTimer = 0.0f;
         SetMouseState(true);
+    }
+
+    private void OpenLeaderboard(GameState returnState)
+    {
+        _leaderboardReturnState = returnState;
+        _state = GameState.Leaderboard;
+        _inputRouter.Reset();
+        _mouseInactiveTimer = 0.0f;
+        SetMouseState(true);
+    }
+
+    private void OpenAccount(GameState returnState)
+    {
+        _accountReturnState = returnState;
+        _state = GameState.Account;
+        _accountFeedbackText = "";
+        _accountFeedbackTimer = 0.0f;
+        _inputRouter.Reset();
+        _mouseInactiveTimer = 0.0f;
+        SetMouseState(true);
+    }
+
+    private void SetAccountFeedback(string text, Color color, float duration = 2.5f)
+    {
+        _accountFeedbackText = text;
+        _accountFeedbackColor = color;
+        _accountFeedbackTimer = duration;
+    }
+
+    private void ExecuteGoogleLogin()
+    {
+        if (_accountMgr.LoginWithGoogle("player@gmail.com", "Google Rider", out string err))
+        {
+            _accountMgr.ApplyToSession(_session);
+            SaveGameData();
+            SetAccountFeedback("Signed in with Google! Cloud synced.", new Color(0.3f, 1.0f, 0.4f));
+            _assetMgr.PlaySound("coin.wav");
+        }
+        else
+        {
+            SetAccountFeedback(err, Colors.Red);
+            _assetMgr.PlaySound("splat8.wav");
+        }
+    }
+
+    private void ExecuteAppleLogin()
+    {
+        if (_accountMgr.LoginWithApple("rider@icloud.com", "Apple Rider", out string err))
+        {
+            _accountMgr.ApplyToSession(_session);
+            SaveGameData();
+            SetAccountFeedback("Signed in with Apple! Cloud synced.", new Color(0.3f, 1.0f, 0.4f));
+            _assetMgr.PlaySound("coin.wav");
+        }
+        else
+        {
+            SetAccountFeedback(err, Colors.Red);
+            _assetMgr.PlaySound("splat8.wav");
+        }
+    }
+
+    private void ExecuteEmailLogin()
+    {
+        string defaultEmail = "rider@babymonkey.com";
+        string defaultPass = "rider2026";
+        string defaultName = "Monkey Rider";
+
+        bool ok = _accountMgr.Login(defaultEmail, defaultPass, out string err);
+        if (!ok)
+        {
+            ok = _accountMgr.Register(defaultEmail, defaultPass, defaultName, out err);
+        }
+
+        if (ok)
+        {
+            _accountMgr.ApplyToSession(_session);
+            SaveGameData();
+            SetAccountFeedback("Signed in via Email! Cloud synced.", new Color(0.3f, 1.0f, 0.4f));
+            _assetMgr.PlaySound("coin.wav");
+        }
+        else
+        {
+            SetAccountFeedback(err, Colors.Red);
+            _assetMgr.PlaySound("splat8.wav");
+        }
+    }
+
+    private void ExecuteLogout()
+    {
+        _accountMgr.Logout();
+        SaveGameData();
+        SetAccountFeedback("Logged out to Guest Rider.", Colors.Orange);
+        _assetMgr.PlaySound("coins_spent.wav");
+    }
+
+    private void ExecuteGuestLogin()
+    {
+        _accountMgr.PlayAsGuest();
+        SaveGameData();
+        SetAccountFeedback("Playing as Local Guest.", Colors.LightGray);
+        _assetMgr.PlaySound("coin.wav");
     }
 
     private void ToggleSoundMuted()
@@ -1223,6 +1357,28 @@ public partial class Main : Node2D
                 {
                     StartMenu();
                 }
+                else if (_state == GameState.Leaderboard && keyEvent.Keycode == Key.Escape)
+                {
+                    if (_leaderboardReturnState == GameState.GameOver)
+                    {
+                        _state = GameState.GameOver;
+                    }
+                    else
+                    {
+                        StartMenu();
+                    }
+                }
+                else if (_state == GameState.Account && keyEvent.Keycode == Key.Escape)
+                {
+                    if (_accountReturnState == GameState.GameOver)
+                    {
+                        _state = GameState.GameOver;
+                    }
+                    else
+                    {
+                        StartMenu();
+                    }
+                }
                 else if (_state == GameState.Menu && keyEvent.Keycode == Key.Escape)
                 {
                     QuitApplication();
@@ -1256,6 +1412,14 @@ public partial class Main : Node2D
                 else if (keyEvent.Keycode == Key.G)
                 {
                     OpenGraphicsSettings(GameState.Menu);
+                }
+                else if (keyEvent.Keycode == Key.L)
+                {
+                    OpenLeaderboard(GameState.Menu);
+                }
+                else if (keyEvent.Keycode == Key.A)
+                {
+                    OpenAccount(GameState.Menu);
                 }
                 else if (keyEvent.Keycode == Key.Space || keyEvent.Keycode == Key.Enter)
                 {
@@ -1451,6 +1615,58 @@ public partial class Main : Node2D
                 {
                     HandleGameOverWingsAction();
                 }
+                else if (keyEvent.Keycode == Key.L)
+                {
+                    OpenLeaderboard(GameState.GameOver);
+                }
+                else if (keyEvent.Keycode == Key.A)
+                {
+                    OpenAccount(GameState.GameOver);
+                }
+            }
+            else if (_state == GameState.Leaderboard)
+            {
+                if (keyEvent.Keycode == Key.Escape || keyEvent.Keycode == Key.B || keyEvent.Keycode == Key.Space || keyEvent.Keycode == Key.Enter)
+                {
+                    if (_leaderboardReturnState == GameState.GameOver)
+                    {
+                        _state = GameState.GameOver;
+                    }
+                    else
+                    {
+                        StartMenu();
+                    }
+                }
+            }
+            else if (_state == GameState.Account)
+            {
+                if (keyEvent.Keycode == Key.Escape || keyEvent.Keycode == Key.B)
+                {
+                    if (_accountReturnState == GameState.GameOver)
+                    {
+                        _state = GameState.GameOver;
+                    }
+                    else
+                    {
+                        StartMenu();
+                    }
+                }
+                else if (keyEvent.Keycode == Key.Key1 || keyEvent.Keycode == Key.G)
+                {
+                    ExecuteGoogleLogin();
+                }
+                else if (keyEvent.Keycode == Key.Key2 || keyEvent.Keycode == Key.P)
+                {
+                    ExecuteAppleLogin();
+                }
+                else if (keyEvent.Keycode == Key.Key3 || keyEvent.Keycode == Key.E)
+                {
+                    ExecuteEmailLogin();
+                }
+                else if (keyEvent.Keycode == Key.Key4 || keyEvent.Keycode == Key.O)
+                {
+                    ExecuteLogout();
+                }
             }
         }
         else if (@event is InputEventKey keyUpEvent && !keyUpEvent.Pressed)
@@ -1480,6 +1696,14 @@ public partial class Main : Node2D
                         else if (_settingsBtnRect.HasPoint(m))
                         {
                             OpenSettings();
+                        }
+                        else if (_menuLeaderboardBtnRect.HasPoint(m))
+                        {
+                            OpenLeaderboard(GameState.Menu);
+                        }
+                        else if (_menuAccountBtnRect.HasPoint(m))
+                        {
+                            OpenAccount(GameState.Menu);
                         }
                     }
                     else if (_state == GameState.Settings)
@@ -1673,6 +1897,72 @@ public partial class Main : Node2D
                         else if (_buyWingsBtnRect.HasPoint(m))
                         {
                             HandleGameOverWingsAction();
+                        }
+                        else if (_gameOverLeaderboardBtnRect.HasPoint(m))
+                        {
+                            OpenLeaderboard(GameState.GameOver);
+                        }
+                        else if (_gameOverAccountBtnRect.HasPoint(m))
+                        {
+                            OpenAccount(GameState.GameOver);
+                        }
+                    }
+                    else if (_state == GameState.Leaderboard)
+                    {
+                        if (_leaderboardBackBtnRect.HasPoint(m))
+                        {
+                            if (_leaderboardReturnState == GameState.GameOver)
+                            {
+                                _state = GameState.GameOver;
+                            }
+                            else
+                            {
+                                StartMenu();
+                            }
+                        }
+                    }
+                    else if (_state == GameState.Account)
+                    {
+                        if (_accountBackBtnRect.HasPoint(m))
+                        {
+                            if (_accountReturnState == GameState.GameOver)
+                            {
+                                _state = GameState.GameOver;
+                            }
+                            else
+                            {
+                                StartMenu();
+                            }
+                        }
+                        else if (_accountGoogleBtnRect.HasPoint(m))
+                        {
+                            ExecuteGoogleLogin();
+                        }
+                        else if (_accountAppleBtnRect.HasPoint(m))
+                        {
+                            ExecuteAppleLogin();
+                        }
+                        else if (_accountEmailBtnRect.HasPoint(m))
+                        {
+                            ExecuteEmailLogin();
+                        }
+                        else if (_accountLogoutBtnRect.HasPoint(m))
+                        {
+                            ExecuteLogout();
+                        }
+                        else if (_accountGuestBtnRect.HasPoint(m))
+                        {
+                            if (_accountMgr.IsLoggedIn)
+                            {
+                                _accountMgr.SyncFromSession(_session);
+                                SaveGameData();
+                                SetAccountFeedback("Cloud save synchronized successfully!", new Color(0.3f, 1.0f, 0.4f));
+                                _assetMgr.PlaySound("coin.wav");
+                            }
+                            else
+                            {
+                                ExecuteGuestLogin();
+                            }
                         }
                     }
                 }
@@ -2306,6 +2596,15 @@ public partial class Main : Node2D
             }
         }
 
+        if (_accountFeedbackTimer > 0.0f)
+        {
+            _accountFeedbackTimer -= dt;
+            if (_accountFeedbackTimer <= 0.0f)
+            {
+                _accountFeedbackText = "";
+            }
+        }
+
         if (_state == GameState.Playing)
         {
             if (_quality.AutoScaleEnabled)
@@ -2590,6 +2889,14 @@ public partial class Main : Node2D
                                 _camera.AddTrauma(0.40f);
                                 _session.AddPickupBonus(_combo.CalculateScore(200));
                                 _assetMgr.PlaySound("score_ring_pepper.wav");
+                                break;
+                            case PickupKind.Gem:
+                                _session.AddCoin(5);
+                                _combo.AddTrick(2);
+                                _missions.ReportProgress(MissionType.CollectBananas, 1);
+                                _session.AddStreak();
+                                _session.AddPickupBonus(_combo.CalculateScore(150));
+                                _assetMgr.PlaySound("coin.wav");
                                 break;
                         }
                     }
@@ -2897,6 +3204,41 @@ public partial class Main : Node2D
                 float wingH = 42.0f * uiScale;
                 canvas.DrawTextureRect(wingIcon, new Rect2(safe.Position.X, safe.Position.Y + 58.0f * uiScale, wingW, wingH), false);
             }
+
+            float btnSideW = 148.0f * uiScale;
+            float btnSideH = 150.0f * uiScale;
+
+            float leaderboardX = _storeBtnRect.End.X + 24.0f * uiScale;
+            _menuLeaderboardBtnRect = new Rect2(leaderboardX, storeY, btnSideW, btnSideH);
+            bool lbHov = _menuLeaderboardBtnRect.HasPoint(_mousePos);
+            Rect2 drawLbRect = lbHov
+                ? new Rect2(_menuLeaderboardBtnRect.Position - new Vector2(5.0f, 5.0f) * uiScale, _menuLeaderboardBtnRect.Size + new Vector2(10.0f, 10.0f) * uiScale)
+                : _menuLeaderboardBtnRect;
+            Texture2D lbSpr = _assetMgr.GetTexture("leaderboard.png", "menus/ui_sprite_sheet.kss");
+            if (lbSpr != null)
+            {
+                canvas.DrawTextureRect(lbSpr, drawLbRect, false, lbHov ? new Color(1.1f, 1.1f, 1.1f) : Colors.White);
+            }
+
+            float accountX = _settingsBtnRect.Position.X - btnSideW - 24.0f * uiScale;
+            _menuAccountBtnRect = new Rect2(accountX, storeY, btnSideW, btnSideH);
+            bool accHov = _menuAccountBtnRect.HasPoint(_mousePos);
+            Rect2 drawAccRect = accHov
+                ? new Rect2(_menuAccountBtnRect.Position - new Vector2(5.0f, 5.0f) * uiScale, _menuAccountBtnRect.Size + new Vector2(10.0f, 10.0f) * uiScale)
+                : _menuAccountBtnRect;
+            Texture2D accSpr = _assetMgr.GetTexture("fb_mm_btn.png", "menus/ui_sprite_sheet.kss") ?? _assetMgr.GetTexture("info_btn.png", "menus/ui_sprite_sheet.kss");
+            if (accSpr != null)
+            {
+                canvas.DrawTextureRect(accSpr, drawAccRect, false, accHov ? new Color(1.1f, 1.1f, 1.1f) : Colors.White);
+            }
+        }
+        else if (_state == GameState.Leaderboard)
+        {
+            DrawLeaderboardSprites(canvas, vpW, vpH, uiScale, safe);
+        }
+        else if (_state == GameState.Account)
+        {
+            DrawAccountSprites(canvas, vpW, vpH, uiScale, safe);
         }
         else if (_state == GameState.Store)
         {
@@ -3041,6 +3383,11 @@ public partial class Main : Node2D
                 float iconSz = 42.0f * uiScale;
                 canvas.DrawTextureRect(goCoinIcon, new Rect2(safe.Position.X, safe.Position.Y + 8.0f * uiScale, iconSz, iconSz), false);
             }
+
+            float goTopBtnW = 180.0f * uiScale;
+            float goTopBtnH = 38.0f * uiScale;
+            _gameOverLeaderboardBtnRect = new Rect2(safe.End.X - goTopBtnW, safe.Position.Y + 10.0f * uiScale, goTopBtnW, goTopBtnH);
+            _gameOverAccountBtnRect = new Rect2(safe.End.X - goTopBtnW, safe.Position.Y + 54.0f * uiScale, goTopBtnW, goTopBtnH);
         }
     }
 
@@ -3134,10 +3481,25 @@ public partial class Main : Node2D
             Vector2 optSz = hvdBig.GetStringSize("SETTINGS", HorizontalAlignment.Left, -1.0f, storeLblSz);
             DrawShadowedString(canvas, hvdBig, new Vector2(_settingsBtnRect.Position.X + (_settingsBtnRect.Size.X - optSz.X) * 0.5f, _settingsBtnRect.End.Y + 32.0f * uiScale), "SETTINGS", storeLblSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.65f);
 
+            Vector2 lbSz = hvdBig.GetStringSize("RANKS", HorizontalAlignment.Left, -1.0f, storeLblSz);
+            DrawShadowedString(canvas, hvdBig, new Vector2(_menuLeaderboardBtnRect.Position.X + (_menuLeaderboardBtnRect.Size.X - lbSz.X) * 0.5f, _menuLeaderboardBtnRect.End.Y + 32.0f * uiScale), "RANKS", storeLblSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.65f);
+
+            string accTitle = _accountMgr.IsLoggedIn ? "ACCOUNT" : "LOGIN";
+            Vector2 acSz = hvdBig.GetStringSize(accTitle, HorizontalAlignment.Left, -1.0f, storeLblSz);
+            DrawShadowedString(canvas, hvdBig, new Vector2(_menuAccountBtnRect.Position.X + (_menuAccountBtnRect.Size.X - acSz.X) * 0.5f, _menuAccountBtnRect.End.Y + 32.0f * uiScale), accTitle, storeLblSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.65f);
+
             int cleanHintSz = Mathf.Max(14, Mathf.RoundToInt(24.0f * uiScale));
-            string cleanHint = "[SPACE] Play   |   [S] Store   |   [O] Settings";
+            string cleanHint = "[SPACE] Play   |   [S] Store   |   [O] Settings   |   [L] Ranks   |   [A] Account";
             Vector2 hSz = hvdBig.GetStringSize(cleanHint, HorizontalAlignment.Left, -1.0f, cleanHintSz);
             DrawShadowedString(canvas, hvdBig, new Vector2(cx - hSz.X * 0.5f, safe.End.Y - 18.0f * uiScale), cleanHint, cleanHintSz, new Color(1.0f, 1.0f, 1.0f, 0.80f), new Vector2(2.0f, 2.0f) * uiScale, 0.72f);
+        }
+        else if (_state == GameState.Leaderboard)
+        {
+            DrawLeaderboardText(canvas, vpW, vpH, uiScale, safe, hvdBig, hvdMed, hvdSmall, tektonFont);
+        }
+        else if (_state == GameState.Account)
+        {
+            DrawAccountText(canvas, vpW, vpH, uiScale, safe, hvdBig, hvdMed, hvdSmall, tektonFont);
         }
         else if (_state == GameState.Store)
         {
@@ -3421,12 +3783,19 @@ public partial class Main : Node2D
         int walletStatSz = Mathf.Max(14, Mathf.RoundToInt(30.0f * uiScale));
         canvas.DrawString(hvdMed, new Vector2(safe.Position.X + 56.0f * uiScale, safe.Position.Y + 38.0f * uiScale), _cachedGoWalletStr, HorizontalAlignment.Left, -1.0f, walletStatSz, Colors.White);
 
+        bool goLbHov = _gameOverLeaderboardBtnRect.HasPoint(_mousePos);
+        DrawCartoonButton(canvas, _gameOverLeaderboardBtnRect, "LEADERBOARD", goLbHov, hvdMed, Mathf.Max(12, Mathf.RoundToInt(18.0f * uiScale)), uiScale, goLbHov ? new Color(0.55f, 0.35f, 0.1f, 0.95f) : new Color(0.40f, 0.22f, 0.05f, 0.9f), goLbHov ? Colors.Yellow : Colors.Gold, Colors.White);
+
+        bool goAccHov = _gameOverAccountBtnRect.HasPoint(_mousePos);
+        string goAccLabel = _accountMgr.IsLoggedIn ? "ACCOUNT" : "LOGIN";
+        DrawCartoonButton(canvas, _gameOverAccountBtnRect, goAccLabel, goAccHov, hvdMed, Mathf.Max(12, Mathf.RoundToInt(18.0f * uiScale)), uiScale, goAccHov ? new Color(0.2f, 0.45f, 0.2f, 0.95f) : new Color(0.12f, 0.32f, 0.12f, 0.9f), goAccHov ? Colors.LightGreen : Colors.Green, Colors.White);
+
         if (_session.WingsCount != _cachedGoFooterWings || _session.TotalCoins != _cachedGoFooterCoins || string.IsNullOrEmpty(_cachedGoFooterHint))
         {
             _cachedGoFooterWings = _session.WingsCount;
             _cachedGoFooterCoins = _session.TotalCoins;
             string wingsKeyHint = _cachedGoFooterWings > 0 ? "[E] Use Wings" : "[E] Buy Wings (50)";
-            _cachedGoFooterHint = $"[SPACE] Replay   |   [M] Main Menu   |   {wingsKeyHint}";
+            _cachedGoFooterHint = $"[SPACE] Replay   |   [M] Menu   |   [L] Leaderboard   |   [A] Account   |   {wingsKeyHint}";
         }
 
 
@@ -4176,5 +4545,232 @@ public partial class Main : Node2D
         int footerFontSz = FitFontSize(hvdBig, settingsHint, baseFooterSz, safe.Size.X - 24.0f * uiScale, 12);
         Vector2 shSz = hvdBig.GetStringSize(settingsHint, HorizontalAlignment.Left, -1.0f, footerFontSz);
         DrawShadowedString(canvas, hvdBig, new Vector2(centerX - shSz.X * 0.5f, footerY), settingsHint, footerFontSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.72f);
+    }
+
+    private void ComputeLeaderboardLayout(float vpW, float vpH, float uiScale, Rect2 safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH)
+    {
+        panelScale = Mathf.Min(vpW / 1920.0f, vpH / 1080.0f) * 3.4f;
+        panelW = 330.0f * panelScale;
+        panelH = 248.0f * panelScale;
+        panelX = (vpW - panelW) * 0.5f;
+        panelY = Mathf.Max(safe.Position.Y + 14.0f * uiScale, (vpH - panelH) * 0.5f);
+    }
+
+    private void DrawLeaderboardSprites(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe)
+    {
+        canvas.DrawRect(new Rect2(0.0f, 0.0f, vpW, vpH), new Color(0.0f, 0.0f, 0.0f, 0.70f));
+
+        ComputeLeaderboardLayout(vpW, vpH, uiScale, safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH);
+
+        Texture2D bgSpr = _assetMgr.GetTexture("store_background.png", StoreCatalog.StoreSheet);
+        if (bgSpr != null)
+        {
+            canvas.DrawTextureRect(bgSpr, new Rect2(panelX, panelY, panelW, panelH), false);
+        }
+
+        float backSz = 36.0f * panelScale;
+        _leaderboardBackBtnRect = new Rect2(panelX + 14.0f * panelScale, panelY + panelH - backSz - 12.0f * panelScale, backSz, backSz);
+        bool backActive = _leaderboardBackBtnRect.HasPoint(_mousePos);
+        Texture2D backSpr = _assetMgr.GetTexture("back_btn.png", "menus/ui_sprite_sheet.kss");
+        if (backSpr != null)
+        {
+            Rect2 r = backActive ? new Rect2(_leaderboardBackBtnRect.Position - new Vector2(2.0f, 2.0f) * uiScale, _leaderboardBackBtnRect.Size + new Vector2(4.0f, 4.0f) * uiScale) : _leaderboardBackBtnRect;
+            canvas.DrawTextureRect(backSpr, r, false, backActive ? new Color(1.12f, 1.12f, 1.12f) : Colors.White);
+        }
+    }
+
+    private void DrawLeaderboardText(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe, Font hvdBig, Font hvdMed, Font hvdSmall, Font tektonFont)
+    {
+        ComputeLeaderboardLayout(vpW, vpH, uiScale, safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH);
+        float centerX = panelX + panelW * 0.5f;
+
+        int titleSz = Mathf.Max(18, Mathf.RoundToInt(18.0f * panelScale));
+        string title = "GLOBAL LEADERBOARD";
+        Vector2 tSz = hvdBig.GetStringSize(title, HorizontalAlignment.Left, -1.0f, titleSz);
+        DrawShadowedString(canvas, hvdBig, new Vector2(centerX - tSz.X * 0.5f, panelY + 34.0f * panelScale), title, titleSz, Colors.Gold, new Vector2(2.5f, 2.5f) * uiScale);
+
+        int headSz = Mathf.Max(11, Mathf.RoundToInt(10.0f * panelScale));
+        float headY = panelY + 54.0f * panelScale;
+        DrawShadowedString(canvas, tektonFont, new Vector2(panelX + 24.0f * panelScale, headY), "RANK", headSz, Colors.Gold, new Vector2(1.5f, 1.5f) * uiScale);
+        DrawShadowedString(canvas, tektonFont, new Vector2(panelX + 68.0f * panelScale, headY), "RIDER", headSz, Colors.Gold, new Vector2(1.5f, 1.5f) * uiScale);
+        DrawShadowedString(canvas, tektonFont, new Vector2(panelX + 172.0f * panelScale, headY), "SCORE", headSz, Colors.Gold, new Vector2(1.5f, 1.5f) * uiScale);
+        DrawShadowedString(canvas, tektonFont, new Vector2(panelX + 236.0f * panelScale, headY), "BANANAS", headSz, Colors.Gold, new Vector2(1.5f, 1.5f) * uiScale);
+        DrawShadowedString(canvas, tektonFont, new Vector2(panelX + 284.0f * panelScale, headY), "SUIT", headSz, Colors.Gold, new Vector2(1.5f, 1.5f) * uiScale);
+
+        List<GlobalLeaderboardEntry> list = _leaderboardMgr.GetDisplayEntries(_accountMgr.CurrentUser?.Id, 7);
+        int rowSz = Mathf.Max(11, Mathf.RoundToInt(9.5f * panelScale));
+        float rowStartY = panelY + 74.0f * panelScale;
+        float rowGap = 19.5f * panelScale;
+
+        for (int i = 0; i < list.Count; i++)
+        {
+            GlobalLeaderboardEntry entry = list[i];
+            float ry = rowStartY + i * rowGap;
+
+            if (entry.IsCurrentPlayer)
+            {
+                Rect2 rowBox = new Rect2(panelX + 16.0f * panelScale, ry - 14.0f * panelScale, panelW - 32.0f * panelScale, 18.0f * panelScale);
+                canvas.DrawRect(rowBox, new Color(1.0f, 0.85f, 0.2f, 0.22f), true);
+                canvas.DrawRect(rowBox, new Color(1.0f, 0.9f, 0.3f, 0.75f), false, 1.5f * uiScale);
+            }
+
+            Color rankCol = entry.Rank switch
+            {
+                1 => Colors.Gold,
+                2 => new Color(0.88f, 0.88f, 0.95f),
+                3 => new Color(0.85f, 0.55f, 0.28f),
+                _ => Colors.White
+            };
+
+            Color textCol = entry.IsCurrentPlayer ? Colors.Yellow : Colors.White;
+            DrawShadowedString(canvas, hvdMed, new Vector2(panelX + 24.0f * panelScale, ry), $"#{entry.Rank}", rowSz, rankCol, new Vector2(1.2f, 1.2f) * uiScale);
+            DrawShadowedString(canvas, hvdMed, new Vector2(panelX + 68.0f * panelScale, ry), entry.PlayerName, rowSz, textCol, new Vector2(1.2f, 1.2f) * uiScale);
+            DrawShadowedString(canvas, hvdMed, new Vector2(panelX + 172.0f * panelScale, ry), entry.Score.ToString("N0"), rowSz, textCol, new Vector2(1.2f, 1.2f) * uiScale);
+            DrawShadowedString(canvas, hvdMed, new Vector2(panelX + 236.0f * panelScale, ry), entry.Bananas.ToString("N0"), rowSz, textCol, new Vector2(1.2f, 1.2f) * uiScale);
+            DrawShadowedString(canvas, hvdMed, new Vector2(panelX + 284.0f * panelScale, ry), entry.Costume.ToUpperInvariant(), rowSz, textCol, new Vector2(1.2f, 1.2f) * uiScale);
+        }
+
+        int myRank = _leaderboardMgr.GetPlayerRank(_accountMgr.CurrentUser?.Id);
+        string statusText = myRank > 0
+            ? $"ACTIVE RIDER: {_accountMgr.CurrentUser?.DisplayName}  (GLOBAL RANK #{myRank})"
+            : $"ACTIVE RIDER: {_accountMgr.CurrentUser?.DisplayName}  (UNRANKED - PLAY A ROUND!)";
+        int statusSz = Mathf.Max(12, Mathf.RoundToInt(10.5f * panelScale));
+        Vector2 statSz = hvdMed.GetStringSize(statusText, HorizontalAlignment.Left, -1.0f, statusSz);
+        DrawShadowedString(canvas, hvdMed, new Vector2(centerX - statSz.X * 0.5f, panelY + panelH - 22.0f * panelScale), statusText, statusSz, Colors.Gold, new Vector2(1.5f, 1.5f) * uiScale);
+
+        int hintSz = Mathf.Max(14, Mathf.RoundToInt(22.0f * uiScale));
+        float footerY = Mathf.Min(safe.End.Y - 10.0f * uiScale, panelY + panelH + 34.0f * uiScale);
+        string hint = "[ESC / SPACE / B] Back";
+        Vector2 hSz = hvdBig.GetStringSize(hint, HorizontalAlignment.Left, -1.0f, hintSz);
+        DrawShadowedString(canvas, hvdBig, new Vector2(centerX - hSz.X * 0.5f, footerY), hint, hintSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.70f);
+    }
+
+    private void ComputeAccountLayout(float vpW, float vpH, float uiScale, Rect2 safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH)
+    {
+        panelScale = Mathf.Min(vpW / 1920.0f, vpH / 1080.0f) * 3.4f;
+        panelW = 320.0f * panelScale;
+        panelH = 248.0f * panelScale;
+        panelX = (vpW - panelW) * 0.5f;
+        panelY = Mathf.Max(safe.Position.Y + 14.0f * uiScale, (vpH - panelH) * 0.5f);
+    }
+
+    private void DrawAccountSprites(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe)
+    {
+        canvas.DrawRect(new Rect2(0.0f, 0.0f, vpW, vpH), new Color(0.0f, 0.0f, 0.0f, 0.70f));
+
+        ComputeAccountLayout(vpW, vpH, uiScale, safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH);
+
+        Texture2D bgSpr = _assetMgr.GetTexture("store_background.png", StoreCatalog.StoreSheet);
+        if (bgSpr != null)
+        {
+            canvas.DrawTextureRect(bgSpr, new Rect2(panelX, panelY, panelW, panelH), false);
+        }
+
+        float backSz = 36.0f * panelScale;
+        _accountBackBtnRect = new Rect2(panelX + 14.0f * panelScale, panelY + panelH - backSz - 12.0f * panelScale, backSz, backSz);
+        bool backActive = _accountBackBtnRect.HasPoint(_mousePos);
+        Texture2D backSpr = _assetMgr.GetTexture("back_btn.png", "menus/ui_sprite_sheet.kss");
+        if (backSpr != null)
+        {
+            Rect2 r = backActive ? new Rect2(_accountBackBtnRect.Position - new Vector2(2.0f, 2.0f) * uiScale, _accountBackBtnRect.Size + new Vector2(4.0f, 4.0f) * uiScale) : _accountBackBtnRect;
+            canvas.DrawTextureRect(backSpr, r, false, backActive ? new Color(1.12f, 1.12f, 1.12f) : Colors.White);
+        }
+    }
+
+    private void DrawAccountText(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe, Font hvdBig, Font hvdMed, Font hvdSmall, Font tektonFont)
+    {
+        ComputeAccountLayout(vpW, vpH, uiScale, safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH);
+        float centerX = panelX + panelW * 0.5f;
+
+        int titleSz = Mathf.Max(18, Mathf.RoundToInt(18.0f * panelScale));
+        string title = "PLAYER ACCOUNT";
+        Vector2 tSz = hvdBig.GetStringSize(title, HorizontalAlignment.Left, -1.0f, titleSz);
+        DrawShadowedString(canvas, hvdBig, new Vector2(centerX - tSz.X * 0.5f, panelY + 34.0f * panelScale), title, titleSz, Colors.White, new Vector2(2.5f, 2.5f) * uiScale);
+
+        Rect2 infoBox = new Rect2(panelX + 18.0f * panelScale, panelY + 44.0f * panelScale, panelW - 36.0f * panelScale, 56.0f * panelScale);
+        canvas.DrawRect(infoBox, new Color(0.18f, 0.10f, 0.04f, 0.90f), true);
+        canvas.DrawRect(infoBox, Colors.Gold, false, 2.0f * uiScale);
+
+        int cardHeaderSz = Mathf.Max(12, Mathf.RoundToInt(11.0f * panelScale));
+        int cardBodySz = Mathf.Max(10, Mathf.RoundToInt(9.0f * panelScale));
+
+        UserAccount user = _accountMgr.CurrentUser;
+        bool isLoggedIn = _accountMgr.IsLoggedIn;
+
+        if (isLoggedIn)
+        {
+            string statusLine = $"STATUS: ONLINE ({user.Provider.ToString().ToUpperInvariant()})";
+            DrawShadowedString(canvas, hvdMed, new Vector2(infoBox.Position.X + 10.0f * panelScale, infoBox.Position.Y + 18.0f * panelScale), statusLine, cardHeaderSz, Colors.LightGreen, new Vector2(1.2f, 1.2f) * uiScale);
+
+            string userLine = $"Rider: {user.DisplayName}   |   {user.Email}";
+            DrawShadowedString(canvas, hvdMed, new Vector2(infoBox.Position.X + 10.0f * panelScale, infoBox.Position.Y + 34.0f * panelScale), userLine, cardBodySz, Colors.White, new Vector2(1.2f, 1.2f) * uiScale);
+
+            string statLine = $"BEST: {user.HighScore:N0}   COINS: {user.TotalCoins:N0}   BANANAS: {user.TotalBananas:N0}   WINGS: {user.WingsCount}";
+            DrawShadowedString(canvas, hvdMed, new Vector2(infoBox.Position.X + 10.0f * panelScale, infoBox.Position.Y + 48.0f * panelScale), statLine, cardBodySz, Colors.Gold, new Vector2(1.2f, 1.2f) * uiScale);
+        }
+        else
+        {
+            string statusLine = "STATUS: GUEST RIDER (LOCAL SAVE)";
+            DrawShadowedString(canvas, hvdMed, new Vector2(infoBox.Position.X + 10.0f * panelScale, infoBox.Position.Y + 18.0f * panelScale), statusLine, cardHeaderSz, Colors.Orange, new Vector2(1.2f, 1.2f) * uiScale);
+
+            string info1 = "Sign in to backup progress and rank on global leaderboards!";
+            DrawShadowedString(canvas, hvdMed, new Vector2(infoBox.Position.X + 10.0f * panelScale, infoBox.Position.Y + 34.0f * panelScale), info1, cardBodySz, Colors.White, new Vector2(1.2f, 1.2f) * uiScale);
+
+            string info2 = "Supports 1-click Google, Apple, and Email authentication.";
+            DrawShadowedString(canvas, hvdMed, new Vector2(infoBox.Position.X + 10.0f * panelScale, infoBox.Position.Y + 48.0f * panelScale), info2, cardBodySz, new Color(0.9f, 0.9f, 0.9f), new Vector2(1.2f, 1.2f) * uiScale);
+        }
+
+        float btnW = 220.0f * panelScale;
+        float btnH = 26.0f * panelScale;
+        float btnX = panelX + (panelW - btnW) * 0.5f;
+        int btnSz = Mathf.Max(12, Mathf.RoundToInt(10.5f * panelScale));
+
+        if (isLoggedIn)
+        {
+            _accountLogoutBtnRect = new Rect2(btnX, panelY + 116.0f * panelScale, btnW, btnH);
+            _accountGuestBtnRect = new Rect2(btnX, panelY + 152.0f * panelScale, btnW, btnH);
+            _accountGoogleBtnRect = default;
+            _accountAppleBtnRect = default;
+            _accountEmailBtnRect = default;
+
+            bool loHov = _accountLogoutBtnRect.HasPoint(_mousePos);
+            DrawCartoonButton(canvas, _accountLogoutBtnRect, "LOGOUT / SWITCH ACCOUNT", loHov, hvdMed, btnSz, uiScale, loHov ? new Color(0.6f, 0.15f, 0.15f, 0.95f) : new Color(0.45f, 0.1f, 0.1f, 0.92f), loHov ? Colors.Red : new Color(0.9f, 0.3f, 0.3f), Colors.White);
+
+            bool syncHov = _accountGuestBtnRect.HasPoint(_mousePos);
+            DrawCartoonButton(canvas, _accountGuestBtnRect, "SYNC CLOUD SAVE NOW", syncHov, hvdMed, btnSz, uiScale, syncHov ? new Color(0.15f, 0.5f, 0.15f, 0.95f) : new Color(0.1f, 0.38f, 0.1f, 0.92f), syncHov ? Colors.LightGreen : Colors.Green, Colors.White);
+        }
+        else
+        {
+            _accountGoogleBtnRect = new Rect2(btnX, panelY + 108.0f * panelScale, btnW, btnH);
+            _accountAppleBtnRect = new Rect2(btnX, panelY + 138.0f * panelScale, btnW, btnH);
+            _accountEmailBtnRect = new Rect2(btnX, panelY + 168.0f * panelScale, btnW, btnH);
+            _accountGuestBtnRect = new Rect2(btnX, panelY + 198.0f * panelScale, btnW, btnH);
+            _accountLogoutBtnRect = default;
+
+            bool gHov = _accountGoogleBtnRect.HasPoint(_mousePos);
+            DrawCartoonButton(canvas, _accountGoogleBtnRect, "SIGN IN WITH GOOGLE", gHov, hvdMed, btnSz, uiScale, gHov ? new Color(0.2f, 0.35f, 0.75f, 0.95f) : new Color(0.15f, 0.25f, 0.60f, 0.92f), gHov ? Colors.SkyBlue : Colors.DodgerBlue, Colors.White);
+
+            bool aHov = _accountAppleBtnRect.HasPoint(_mousePos);
+            DrawCartoonButton(canvas, _accountAppleBtnRect, "SIGN IN WITH APPLE", aHov, hvdMed, btnSz, uiScale, aHov ? new Color(0.35f, 0.35f, 0.38f, 0.95f) : new Color(0.22f, 0.22f, 0.25f, 0.92f), aHov ? Colors.White : Colors.LightGray, Colors.White);
+
+            bool eHov = _accountEmailBtnRect.HasPoint(_mousePos);
+            DrawCartoonButton(canvas, _accountEmailBtnRect, "SIGN IN WITH EMAIL", eHov, hvdMed, btnSz, uiScale, eHov ? new Color(0.55f, 0.32f, 0.08f, 0.95f) : new Color(0.42f, 0.22f, 0.05f, 0.92f), eHov ? Colors.Yellow : Colors.Gold, Colors.White);
+
+            bool guestHov = _accountGuestBtnRect.HasPoint(_mousePos);
+            DrawCartoonButton(canvas, _accountGuestBtnRect, "CONTINUE AS GUEST", guestHov, hvdMed, btnSz, uiScale, guestHov ? new Color(0.3f, 0.3f, 0.3f, 0.95f) : new Color(0.2f, 0.2f, 0.2f, 0.90f), guestHov ? Colors.White : Colors.Gray, Colors.White);
+        }
+
+        if (_accountFeedbackTimer > 0.0f && !string.IsNullOrEmpty(_accountFeedbackText))
+        {
+            int fbSz = Mathf.Max(12, Mathf.RoundToInt(11.0f * panelScale));
+            Vector2 fbDim = hvdMed.GetStringSize(_accountFeedbackText, HorizontalAlignment.Left, -1.0f, fbSz);
+            DrawShadowedString(canvas, hvdMed, new Vector2(centerX - fbDim.X * 0.5f, panelY + panelH - 18.0f * panelScale), _accountFeedbackText, fbSz, _accountFeedbackColor, new Vector2(1.5f, 1.5f) * uiScale);
+        }
+
+        int hintSz = Mathf.Max(14, Mathf.RoundToInt(22.0f * uiScale));
+        float footerY = Mathf.Min(safe.End.Y - 10.0f * uiScale, panelY + panelH + 34.0f * uiScale);
+        string hint = "[ESC / B] Back   |   [1] Google   |   [2] Apple   |   [3] Email";
+        Vector2 hSz = hvdBig.GetStringSize(hint, HorizontalAlignment.Left, -1.0f, hintSz);
+        DrawShadowedString(canvas, hvdBig, new Vector2(centerX - hSz.X * 0.5f, footerY), hint, hintSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.70f);
     }
 }

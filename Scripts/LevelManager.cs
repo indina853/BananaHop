@@ -10,7 +10,8 @@ public enum PickupKind
     Banana,
     RipeBanana,
     Coin,
-    Pepper
+    Pepper,
+    Gem
 }
 
 public sealed class LevelItem : IPoolable
@@ -112,6 +113,65 @@ public class LevelManager
         "areas/bushArea.kfab"
     };
 
+    private static readonly List<string> HalloweenAreas = new List<string>
+    {
+        "areas/halloween1Area.kfab",
+        "areas/halloween2Area.kfab",
+        "areas/halloween3Area.kfab",
+        "areas/halloween4Area.kfab",
+        "areas/halloween5Area.kfab",
+        "areas/halloween6Area.kfab",
+        "areas/halloween7Area.kfab",
+        "areas/halloween8Area.kfab",
+        "areas/halloween9Area.kfab",
+        "areas/pumpkinArea.kfab",
+        "areas/doublePumpkinArea.kfab",
+        "areas/bananasPumpkinArea.kfab"
+    };
+
+    private static readonly List<string> ChristmasAreas = new List<string>
+    {
+        "areas/xmas1Area.kfab",
+        "areas/xmas2Area.kfab",
+        "areas/xmas3Area.kfab",
+        "areas/xmas4Area.kfab",
+        "areas/xmas5Area.kfab",
+        "areas/xmas6Area.kfab",
+        "areas/xmas7Area.kfab",
+        "areas/xmas8Area.kfab",
+        "areas/xmas9Area.kfab"
+    };
+
+    private static readonly List<string> BonusGemAreas = new List<string>
+    {
+        "areas/midBoostGemsArea.kfab",
+        "areas/boostGemsArea.kfab",
+        "areas/boostGemsArea2.kfab",
+        "areas/boostGemsArea3.kfab",
+        "areas/boostGemsArea4.kfab",
+        "areas/boostGemsArea5.kfab",
+        "areas/boostGemsArea6.kfab",
+        "areas/boostGemsArea7.kfab",
+        "areas/boostGemsArea8.kfab",
+        "areas/boostGemsArea9.kfab",
+        "areas/boostGemsArea10.kfab",
+        "areas/boostGemsArea11.kfab",
+        "areas/boostGemsArea12.kfab",
+        "areas/boostGemsArea13.kfab",
+        "areas/boostGemsArea14.kfab",
+        "areas/boostGemsArea15.kfab",
+        "areas/boostGemsArea16.kfab",
+        "areas/boostGemsArea17.kfab",
+        "areas/heartGemsArea.kfab",
+        "areas/smileyGemsArea.kfab",
+        "areas/bonus1Area.kfab",
+        "areas/bonus2Area.kfab",
+        "areas/bonus3Area.kfab",
+        "areas/bonus4Area.kfab",
+        "areas/bonus5Area.kfab",
+        "areas/bonus6Area.kfab"
+    };
+
     private readonly AssetManager _assetMgr;
     private readonly RandomNumberGenerator _rng = new RandomNumberGenerator();
     private readonly Dictionary<string, List<LevelItem>> _areasData = new Dictionary<string, List<LevelItem>>();
@@ -120,6 +180,7 @@ public class LevelManager
     private int _pacingCounter;
 
     public float GroundY { get; set; } = 240.0f;
+    public SeasonType Season { get; set; } = SeasonType.Default;
 
     public List<float> DifficultyTimes { get; } = new List<float>();
     public List<List<List<string>>> PotentialAreas { get; } = new List<List<List<string>>>();
@@ -425,8 +486,8 @@ public class LevelManager
 
                 bool isTerrain = pBeh.ContainsKey("bmTerrainBehavior");
                 string lowerPfn = prefabFn.ToLowerInvariant();
-                bool isObstacle = obsData != null || lowerPfn.Contains("obstacle") || lowerPfn.Contains("fence") || lowerPfn.Contains("bush") || lowerPfn.Contains("cactus") || lowerPfn.Contains("pumpkin") || lowerPfn.Contains("campfire") || lowerPfn.Contains("easteregg") || lowerPfn.Contains("hamster") || lowerPfn.Contains("hay") || lowerPfn.Contains("hazard") || lowerPfn.Contains("sandcastle") || lowerPfn.Contains("scarecrow") || lowerPfn.Contains("scat") || lowerPfn.Contains("spider") || lowerPfn.Contains("stonehead") || lowerPfn.Contains("trex") || lowerPfn.Contains("unicorn") || lowerPfn.Contains("waste") || lowerPfn.Contains("candy");
-                bool isPickup = !isObstacle && (pBeh.ContainsKey("itemPickupBonus") || lowerPfn.Contains("powerup") || lowerPfn.Contains("banana") || lowerPfn.Contains("coin") || lowerPfn.Contains("pepper"));
+                bool isObstacle = obsData != null || lowerPfn.Contains("obstacle") || lowerPfn.Contains("fence") || lowerPfn.Contains("bush") || lowerPfn.Contains("cactus") || lowerPfn.Contains("pumpkin") || lowerPfn.Contains("campfire") || lowerPfn.Contains("easteregg") || lowerPfn.Contains("hamster") || lowerPfn.Contains("hay") || lowerPfn.Contains("hazard") || lowerPfn.Contains("sandcastle") || lowerPfn.Contains("scarecrow") || lowerPfn.Contains("scat") || lowerPfn.Contains("spider") || lowerPfn.Contains("stonehead") || lowerPfn.Contains("trex") || lowerPfn.Contains("unicorn") || lowerPfn.Contains("waste") || lowerPfn.Contains("candy") || lowerPfn.Contains("ghost") || lowerPfn.Contains("zombie") || lowerPfn.Contains("witch") || lowerPfn.Contains("tombstone") || lowerPfn.Contains("xmas") || lowerPfn.Contains("gate");
+                bool isPickup = !isObstacle && (pBeh.ContainsKey("itemPickupBonus") || lowerPfn.Contains("powerup") || lowerPfn.Contains("banana") || lowerPfn.Contains("coin") || lowerPfn.Contains("pepper") || lowerPfn.Contains("gem") || lowerPfn.Contains("diamond"));
                 PickupKind pickupType = PickupKind.None;
                 if (isPickup)
                 {
@@ -442,6 +503,42 @@ public class LevelManager
                     {
                         pickupType = PickupKind.Pepper;
                     }
+                    else if (lowerPfn.Contains("gem") || lowerPfn.Contains("diamond"))
+                    {
+                        pickupType = PickupKind.Gem;
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(sheet) && sheet.EndsWith(".plist", StringComparison.OrdinalIgnoreCase))
+                {
+                    sheet = sheet.Substring(0, sheet.Length - 6) + ".kss";
+                }
+                if (string.IsNullOrEmpty(sheet) && (lowerPfn.Contains("gem") || lowerPfn.Contains("diamond") || lowerPfn.Contains("pepper")))
+                {
+                    sheet = "peppergems.kss";
+                }
+                if (string.IsNullOrEmpty(frame))
+                {
+                    if (lowerPfn.Contains("biggem"))
+                    {
+                        frame = "biggem.png";
+                        sheet = "peppergems.kss";
+                    }
+                    else if (lowerPfn.Contains("smallpinkgem"))
+                    {
+                        frame = "smallpinkgem.png";
+                        sheet = "peppergems.kss";
+                    }
+                    else if (lowerPfn.Contains("smallgem"))
+                    {
+                        frame = "smallgem.png";
+                        sheet = "peppergems.kss";
+                    }
+                    else if (lowerPfn.Contains("gem") || lowerPfn.Contains("diamond"))
+                    {
+                        frame = "diamond.png";
+                        sheet = "peppergems.kss";
+                    }
                 }
 
                 string sound = null;
@@ -450,7 +547,63 @@ public class LevelManager
                     sound = obsData.ContainsKey("destructableSoundEffect") ? obsData["destructableSoundEffect"]?.ToString() : null;
                     if (string.IsNullOrEmpty(sound))
                     {
-                        if (lowerPfn.Contains("fence"))
+                        if (lowerPfn.Contains("cake"))
+                        {
+                            sound = "cake.wav";
+                        }
+                        else if (lowerPfn.Contains("camp") || lowerPfn.Contains("fire"))
+                        {
+                            sound = "campfire.wav";
+                        }
+                        else if (lowerPfn.Contains("cone") || lowerPfn.Contains("hazard"))
+                        {
+                            sound = "cone.wav";
+                        }
+                        else if (lowerPfn.Contains("egg") || lowerPfn.Contains("easter"))
+                        {
+                            sound = "egg.wav";
+                        }
+                        else if (lowerPfn.Contains("candy"))
+                        {
+                            sound = "halloween_candy.wav";
+                        }
+                        else if (lowerPfn.Contains("scarecrow"))
+                        {
+                            sound = "halloween_scarecrow.wav";
+                        }
+                        else if (lowerPfn.Contains("spider"))
+                        {
+                            sound = "halloween_spider.wav";
+                        }
+                        else if (lowerPfn.Contains("zombie"))
+                        {
+                            sound = "halloween_zombie.wav";
+                        }
+                        else if (lowerPfn.Contains("witch"))
+                        {
+                            sound = "witch.wav";
+                        }
+                        else if (lowerPfn.Contains("tomb"))
+                        {
+                            sound = "bones.wav";
+                        }
+                        else if (lowerPfn.Contains("hamster"))
+                        {
+                            sound = "hamster.wav";
+                        }
+                        else if (lowerPfn.Contains("sand"))
+                        {
+                            sound = "sand.wav";
+                        }
+                        else if (lowerPfn.Contains("stone"))
+                        {
+                            sound = "stonehead.wav";
+                        }
+                        else if (lowerPfn.Contains("toxic") || lowerPfn.Contains("waste"))
+                        {
+                            sound = "toxicwaste.wav";
+                        }
+                        else if (lowerPfn.Contains("fence") || lowerPfn.Contains("gate"))
                         {
                             sound = "fence.wav";
                         }
@@ -462,19 +615,49 @@ public class LevelManager
                         {
                             sound = "pumpkin.wav";
                         }
-                        else if (lowerPfn.Contains("cactus"))
-                        {
-                            sound = "splat8.wav";
-                        }
                         else if (lowerPfn.Contains("hay"))
                         {
                             sound = "hay.wav";
+                        }
+                        else if (lowerPfn.Contains("cactus"))
+                        {
+                            sound = "splat8.wav";
                         }
                     }
                 }
 
                 List<string[]> fragments = new List<string[]>();
                 string explFn = obsData?.ContainsKey("explosionPrefabFileName") == true ? obsData["explosionPrefabFileName"]?.ToString() : null;
+                if (string.IsNullOrEmpty(explFn))
+                {
+                    if (lowerPfn.Contains("cake")) explFn = "obstacles/cake_explode.kfab";
+                    else if (lowerPfn.Contains("camp") || lowerPfn.Contains("fire")) explFn = "obstacles/campfire_explode.kfab";
+                    else if (lowerPfn.Contains("egg") || lowerPfn.Contains("easter")) explFn = "obstacles/easterEgg_explode.kfab";
+                    else if (lowerPfn.Contains("hamster")) explFn = "obstacles/hamster_explode.kfab";
+                    else if (lowerPfn.Contains("cone") || lowerPfn.Contains("hazard")) explFn = "obstacles/hazardCone_explode.kfab";
+                    else if (lowerPfn.Contains("hay")) explFn = "obstacles/haystack_explode.kfab";
+                    else if (lowerPfn.Contains("sand")) explFn = "obstacles/sandCastle_explode.kfab";
+                    else if (lowerPfn.Contains("scarecrow")) explFn = "obstacles/scarecrow_explode.kfab";
+                    else if (lowerPfn.Contains("scat")) explFn = "obstacles/scat_explode.kfab";
+                    else if (lowerPfn.Contains("stone")) explFn = "obstacles/stoneHead_explode.kfab";
+                    else if (lowerPfn.Contains("toxic") || lowerPfn.Contains("waste")) explFn = "obstacles/toxicWaste_explode.kfab";
+                    else if (lowerPfn.Contains("trex") || lowerPfn.Contains("t_rex")) explFn = "obstacles/tRex_explode.kfab";
+                    else if (lowerPfn.Contains("unicorn")) explFn = "obstacles/unicorn_explode.kfab";
+                    else if (lowerPfn.Contains("witch")) explFn = "obstacles/witch_explode.kfab";
+                    else if (lowerPfn.Contains("zombie")) explFn = "obstacles/zombie_explode.kfab";
+                    else if (lowerPfn.Contains("spider")) explFn = "obstacles/spider_explode.kfab";
+                    else if (lowerPfn.Contains("candycane")) explFn = "obstacles/xmasCandyCane_explode.kfab";
+                    else if (lowerPfn.Contains("lamp")) explFn = "obstacles/xmasLamp_explode.kfab";
+                    else if (lowerPfn.Contains("presents")) explFn = "obstacles/xmasPresents_explode.kfab";
+                    else if (lowerPfn.Contains("snowman")) explFn = "obstacles/xmasSnowMan_explode.kfab";
+                    else if (lowerPfn.Contains("tree")) explFn = "obstacles/xmasTree_explode.kfab";
+                    else if (lowerPfn.Contains("pumpkin")) explFn = "obstacles/pumpkin_explode.kfab";
+                    else if (lowerPfn.Contains("bush")) explFn = "obstacles/bush_explode.kfab";
+                    else if (lowerPfn.Contains("fence") || lowerPfn.Contains("gate")) explFn = "obstacles/fence_explode.kfab";
+                    else if (lowerPfn.Contains("barrel")) explFn = "obstacles/barrelCactus_explode.kfab";
+                    else if (lowerPfn.Contains("prickley")) explFn = "obstacles/prickleyPearCactus_explode.kfab";
+                    else if (lowerPfn.Contains("saguaro")) explFn = "obstacles/saguaro_explode.kfab";
+                }
                 if (!string.IsNullOrEmpty(explFn))
                 {
                     string explGlobal = ProjectSettings.GlobalizePath($"res://assets/{explFn}");
@@ -736,7 +919,20 @@ public class LevelManager
         List<string> candidates = GetCandidateAreas();
         string chosen;
         _pacingCounter++;
-        if (_pacingCounter % 4 == 0 && _areasData.ContainsKey("areas/lowArea.kfab"))
+
+        if (_pacingCounter % 7 == 0 && BonusGemAreas.Count > 0)
+        {
+            chosen = BonusGemAreas[_rng.RandiRange(0, BonusGemAreas.Count - 1)];
+        }
+        else if (Season == SeasonType.Halloween && _rng.Randf() < 0.55f && HalloweenAreas.Count > 0)
+        {
+            chosen = HalloweenAreas[_rng.RandiRange(0, HalloweenAreas.Count - 1)];
+        }
+        else if (Season == SeasonType.Christmas && _rng.Randf() < 0.55f && ChristmasAreas.Count > 0)
+        {
+            chosen = ChristmasAreas[_rng.RandiRange(0, ChristmasAreas.Count - 1)];
+        }
+        else if (_pacingCounter % 4 == 0 && _areasData.ContainsKey("areas/lowArea.kfab"))
         {
             chosen = "areas/lowArea.kfab";
         }
@@ -1005,6 +1201,9 @@ public class LevelManager
                 break;
             case PickupKind.Banana:
                 triggerSize = 42.0f;
+                break;
+            case PickupKind.Gem:
+                triggerSize = 38.0f;
                 break;
             case PickupKind.Coin:
             default:
