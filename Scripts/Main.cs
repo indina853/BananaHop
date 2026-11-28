@@ -626,7 +626,20 @@ public partial class Main : Node2D
 
     private void SetMouseState(bool visible)
     {
-        bool shouldConfine = _inputConfig.DisplayMode != DisplayModeOption.Windowed || _state == GameState.Playing;
+        bool shouldConfine;
+        if (_inputConfig.DisplayMode == DisplayModeOption.Fullscreen)
+        {
+            shouldConfine = true;
+        }
+        else if (_inputConfig.DisplayMode == DisplayModeOption.Borderless)
+        {
+            shouldConfine = _state == GameState.Playing;
+        }
+        else
+        {
+            shouldConfine = false;
+        }
+
         if (visible)
         {
             Input.MouseModeEnum target = shouldConfine ? Input.MouseModeEnum.Confined : Input.MouseModeEnum.Visible;
@@ -850,7 +863,9 @@ public partial class Main : Node2D
         int screen = DisplayServer.WindowGetCurrentScreen();
         if (_inputConfig.DisplayMode == DisplayModeOption.Fullscreen)
         {
-            DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, true);
+            DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, false);
+            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+            DisplayServer.WindowSetSize(new Vector2I(_inputConfig.ResolutionWidth, _inputConfig.ResolutionHeight));
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.ExclusiveFullscreen);
         }
         else if (_inputConfig.DisplayMode == DisplayModeOption.Borderless)
@@ -867,8 +882,8 @@ public partial class Main : Node2D
         }
         else
         {
-            DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, false);
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+            DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, false);
             ApplyWindowedResolution(_inputConfig.ResolutionWidth, _inputConfig.ResolutionHeight, screen);
         }
 
