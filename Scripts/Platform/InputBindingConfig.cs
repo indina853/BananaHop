@@ -63,7 +63,7 @@ public sealed class InputBindingConfig
 
     public List<Key> AlternateJumpKeys { get; } = new List<Key> { Key.Up, Key.W };
 
-    public DisplayModeOption DisplayMode { get; set; } = DisplayModeOption.Fullscreen;
+    public DisplayModeOption DisplayMode { get; set; } = DisplayModeOption.Borderless;
     public int ResolutionWidth { get; set; } = 1920;
     public int ResolutionHeight { get; set; } = 1080;
     public int FrameRateLimit { get; set; } = 0;

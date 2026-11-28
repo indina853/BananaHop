@@ -559,10 +559,7 @@ public partial class Main : Node2D
         _smartControlledMonkey = false;
         _inputRouter.Reset();
         _mouseInactiveTimer = 0.0f;
-        if (Input.MouseMode != Input.MouseModeEnum.Visible)
-        {
-            Input.MouseMode = Input.MouseModeEnum.Visible;
-        }
+        SetMouseState(true);
         _assetMgr.PlayMusic("BabyMonkeySynth.mp3", true);
     }
 
@@ -604,10 +601,7 @@ public partial class Main : Node2D
         _captureFeedbackTimer = 0.0f;
         _inputRouter.Reset();
         _mouseInactiveTimer = 0.0f;
-        if (Input.MouseMode != Input.MouseModeEnum.Visible)
-        {
-            Input.MouseMode = Input.MouseModeEnum.Visible;
-        }
+        SetMouseState(true);
     }
 
     private void SelectStoreTab(StoreTab tab)
@@ -628,6 +622,27 @@ public partial class Main : Node2D
         _storeItemIndex = StoreCatalog.WrapIndex(_storeTab, _storeItemIndex + delta);
         _storeFeedbackText = "";
         _storeFeedbackTimer = 0.0f;
+    }
+
+    private void SetMouseState(bool visible)
+    {
+        bool shouldConfine = _inputConfig.DisplayMode != DisplayModeOption.Windowed || _state == GameState.Playing;
+        if (visible)
+        {
+            Input.MouseModeEnum target = shouldConfine ? Input.MouseModeEnum.Confined : Input.MouseModeEnum.Visible;
+            if (Input.MouseMode != target)
+            {
+                Input.MouseMode = target;
+            }
+        }
+        else
+        {
+            Input.MouseModeEnum target = shouldConfine ? Input.MouseModeEnum.ConfinedHidden : Input.MouseModeEnum.Hidden;
+            if (Input.MouseMode != target)
+            {
+                Input.MouseMode = target;
+            }
+        }
     }
 
     private void SetStoreFeedback(string text, Color color, float duration = 2.0f)
@@ -777,10 +792,7 @@ public partial class Main : Node2D
         _smartControlledMonkey = false;
         _inputRouter.Reset();
         _mouseInactiveTimer = 0.0f;
-        if (Input.MouseMode != Input.MouseModeEnum.Visible)
-        {
-            Input.MouseMode = Input.MouseModeEnum.Visible;
-        }
+        SetMouseState(true);
         _session.EndRun();
         SaveGameData();
         _platform.SubmitScore("leaderboard_high_score", _session.HighScore, null);
@@ -838,8 +850,8 @@ public partial class Main : Node2D
         int screen = DisplayServer.WindowGetCurrentScreen();
         if (_inputConfig.DisplayMode == DisplayModeOption.Fullscreen)
         {
-            DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, false);
-            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Fullscreen);
+            DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, true);
+            DisplayServer.WindowSetMode(DisplayServer.WindowMode.ExclusiveFullscreen);
         }
         else if (_inputConfig.DisplayMode == DisplayModeOption.Borderless)
         {
@@ -859,6 +871,8 @@ public partial class Main : Node2D
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
             ApplyWindowedResolution(_inputConfig.ResolutionWidth, _inputConfig.ResolutionHeight, screen);
         }
+
+        SetMouseState(_state != GameState.Playing || _mouseInactiveTimer < MouseHideDelay);
     }
 
     private static void ApplyWindowedResolution(int width, int height, int screen)
@@ -913,10 +927,7 @@ public partial class Main : Node2D
         _captureFeedbackTimer = 0.0f;
         _inputRouter.Reset();
         _mouseInactiveTimer = 0.0f;
-        if (Input.MouseMode != Input.MouseModeEnum.Visible)
-        {
-            Input.MouseMode = Input.MouseModeEnum.Visible;
-        }
+        SetMouseState(true);
     }
 
     private void OpenGraphicsSettings(GameState returnState)
@@ -928,10 +939,7 @@ public partial class Main : Node2D
         _captureFeedbackTimer = 0.0f;
         _inputRouter.Reset();
         _mouseInactiveTimer = 0.0f;
-        if (Input.MouseMode != Input.MouseModeEnum.Visible)
-        {
-            Input.MouseMode = Input.MouseModeEnum.Visible;
-        }
+        SetMouseState(true);
     }
 
     private void OpenHelp()
@@ -940,6 +948,7 @@ public partial class Main : Node2D
         _helpPageIndex = 0;
         _inputRouter.Reset();
         _mouseInactiveTimer = 0.0f;
+        SetMouseState(true);
     }
 
     private void OpenCredits()
@@ -947,6 +956,7 @@ public partial class Main : Node2D
         _state = GameState.Credits;
         _inputRouter.Reset();
         _mouseInactiveTimer = 0.0f;
+        SetMouseState(true);
     }
 
     private void OpenControls()
@@ -956,10 +966,7 @@ public partial class Main : Node2D
         _rebindingActionIndex = -1;
         _inputRouter.Reset();
         _mouseInactiveTimer = 0.0f;
-        if (Input.MouseMode != Input.MouseModeEnum.Visible)
-        {
-            Input.MouseMode = Input.MouseModeEnum.Visible;
-        }
+        SetMouseState(true);
     }
 
     private void ToggleSoundMuted()
@@ -1077,10 +1084,7 @@ public partial class Main : Node2D
             if (mouseMotion.Relative.LengthSquared() > 2.0f)
             {
                 _mouseInactiveTimer = 0.0f;
-                if (Input.MouseMode != Input.MouseModeEnum.Visible)
-                {
-                    Input.MouseMode = Input.MouseModeEnum.Visible;
-                }
+                SetMouseState(true);
             }
         }
         else if (@event is InputEventMouseButton mouseBtn)
@@ -1089,10 +1093,7 @@ public partial class Main : Node2D
             _mousePos = GetLocalMousePosition();
             _isMouseDown = mouseBtn.Pressed;
             _mouseInactiveTimer = 0.0f;
-            if (Input.MouseMode != Input.MouseModeEnum.Visible)
-            {
-                Input.MouseMode = Input.MouseModeEnum.Visible;
-            }
+            SetMouseState(true);
         }
         else if (@event is InputEventJoypadButton joyBtnEvent && joyBtnEvent.Pressed)
         {
@@ -2299,18 +2300,15 @@ public partial class Main : Node2D
                 _quality.AutoEvaluate(_telemetry.CurrentFps, dt);
             }
             _mouseInactiveTimer += dt;
-            if (_mouseInactiveTimer >= MouseHideDelay && Input.MouseMode != Input.MouseModeEnum.Hidden)
+            if (_mouseInactiveTimer >= MouseHideDelay)
             {
-                Input.MouseMode = Input.MouseModeEnum.Hidden;
+                SetMouseState(false);
             }
         }
         else
         {
             _mouseInactiveTimer = 0.0f;
-            if (Input.MouseMode != Input.MouseModeEnum.Visible)
-            {
-                Input.MouseMode = Input.MouseModeEnum.Visible;
-            }
+            SetMouseState(true);
         }
 
         _hero.GroundY = _currentGroundY;
