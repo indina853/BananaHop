@@ -59,6 +59,16 @@ public sealed class InputBindingConfig
     public JoyButton MonkeyJoyButton { get; set; } = JoyButton.X;
     public JoyButton PigJoyButton { get; set; } = JoyButton.B;
     public JoyButton PauseJoyButton { get; set; } = JoyButton.Start;
+    public JoyButton StoreJoyButton { get; set; } = JoyButton.Y;
+
+    public static readonly RemapAction[] JoypadActions =
+    {
+        RemapAction.SmartJump,
+        RemapAction.MonkeyJump,
+        RemapAction.PigJump,
+        RemapAction.Pause,
+        RemapAction.Store
+    };
 
     public List<Key> AlternateJumpKeys { get; } = new List<Key> { Key.Up, Key.W };
 
@@ -275,6 +285,7 @@ public sealed class InputBindingConfig
             RemapAction.MonkeyJump => MonkeyJoyButton,
             RemapAction.PigJump => PigJoyButton,
             RemapAction.Pause => PauseJoyButton,
+            RemapAction.Store => StoreJoyButton,
             _ => JoyButton.Invalid
         };
     }
@@ -295,7 +306,15 @@ public sealed class InputBindingConfig
             case RemapAction.Pause:
                 PauseJoyButton = button;
                 break;
+            case RemapAction.Store:
+                StoreJoyButton = button;
+                break;
         }
+    }
+
+    public string GetJoyButtonName(RemapAction action)
+    {
+        return FormatJoyButtonName(GetJoyButtonForAction(action));
     }
 
     public string GetPrimaryJumpKeyName()
@@ -421,6 +440,7 @@ public sealed class InputBindingConfig
         MonkeyJoyButton = JoyButton.X;
         PigJoyButton = JoyButton.B;
         PauseJoyButton = JoyButton.Start;
+        StoreJoyButton = JoyButton.Y;
 
         AlternateJumpKeys.Clear();
         AlternateJumpKeys.Add(Key.Up);
@@ -518,6 +538,14 @@ public sealed class InputBindingConfig
                 if (Enum.TryParse(pauseJoyElement.GetString(), true, out JoyButton parsedPauseJoy))
                 {
                     PauseJoyButton = parsedPauseJoy;
+                }
+            }
+
+            if (root.TryGetProperty("store_joy_button", out JsonElement storeJoyElement))
+            {
+                if (Enum.TryParse(storeJoyElement.GetString(), true, out JoyButton parsedStoreJoy))
+                {
+                    StoreJoyButton = parsedStoreJoy;
                 }
             }
 
@@ -652,6 +680,7 @@ public sealed class InputBindingConfig
                 monkey_joy_button = MonkeyJoyButton.ToString(),
                 pig_joy_button = PigJoyButton.ToString(),
                 pause_joy_button = PauseJoyButton.ToString(),
+                store_joy_button = StoreJoyButton.ToString(),
                 alternate_jump_keys = altStrings,
                 display_mode = DisplayMode.ToString(),
                 resolution_width = ResolutionWidth,

@@ -15,6 +15,7 @@ public sealed class GlobalLeaderboardEntry
     public int Bananas { get; set; }
     public string Costume { get; set; } = StoreCatalog.DefaultCostumeId;
     public long Date { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+    public bool IsFriend { get; set; }
     public bool IsCurrentPlayer { get; set; }
 }
 
@@ -83,21 +84,46 @@ public sealed class LeaderboardManager
         SaveLeaderboard();
     }
 
-    public List<GlobalLeaderboardEntry> GetDisplayEntries(string currentPlayerId, int maxCount = 10)
+    public int GetEntryCount(string currentPlayerId, bool friendsOnly)
     {
-        List<GlobalLeaderboardEntry> result = new List<GlobalLeaderboardEntry>();
-        int count = Math.Min(maxCount, _entries.Count);
+        if (!friendsOnly)
+        {
+            return _entries.Count;
+        }
 
-        bool currentPlayerIncluded = false;
+        int count = 0;
+        for (int i = 0; i < _entries.Count; i++)
+        {
+            bool isMe = !string.IsNullOrEmpty(currentPlayerId) && string.Equals(_entries[i].AccountId, currentPlayerId, StringComparison.OrdinalIgnoreCase);
+            if (_entries[i].IsFriend || isMe)
+            {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public List<GlobalLeaderboardEntry> GetDisplayEntriesPaged(string currentPlayerId, bool friendsOnly, int offset, int maxCount = 6)
+    {
+        List<GlobalLeaderboardEntry> filtered = new List<GlobalLeaderboardEntry>(_entries.Count);
+        for (int i = 0; i < _entries.Count; i++)
+        {
+            GlobalLeaderboardEntry entry = _entries[i];
+            bool isMe = !string.IsNullOrEmpty(currentPlayerId) && string.Equals(entry.AccountId, currentPlayerId, StringComparison.OrdinalIgnoreCase);
+            if (!friendsOnly || entry.IsFriend || isMe)
+            {
+                filtered.Add(entry);
+            }
+        }
+
+        List<GlobalLeaderboardEntry> result = new List<GlobalLeaderboardEntry>(maxCount);
+        int safeOffset = Math.Clamp(offset, 0, Math.Max(0, filtered.Count - maxCount));
+        int count = Math.Min(maxCount, filtered.Count - safeOffset);
+
         for (int i = 0; i < count; i++)
         {
-            GlobalLeaderboardEntry src = _entries[i];
+            GlobalLeaderboardEntry src = filtered[safeOffset + i];
             bool isMe = !string.IsNullOrEmpty(currentPlayerId) && string.Equals(src.AccountId, currentPlayerId, StringComparison.OrdinalIgnoreCase);
-            if (isMe)
-            {
-                currentPlayerIncluded = true;
-            }
-
             result.Add(new GlobalLeaderboardEntry
             {
                 Rank = src.Rank,
@@ -107,31 +133,9 @@ public sealed class LeaderboardManager
                 Bananas = src.Bananas,
                 Costume = src.Costume,
                 Date = src.Date,
+                IsFriend = src.IsFriend,
                 IsCurrentPlayer = isMe
             });
-        }
-
-        if (!currentPlayerIncluded && !string.IsNullOrEmpty(currentPlayerId))
-        {
-            for (int i = count; i < _entries.Count; i++)
-            {
-                GlobalLeaderboardEntry src = _entries[i];
-                if (string.Equals(src.AccountId, currentPlayerId, StringComparison.OrdinalIgnoreCase))
-                {
-                    result.Add(new GlobalLeaderboardEntry
-                    {
-                        Rank = src.Rank,
-                        AccountId = src.AccountId,
-                        PlayerName = src.PlayerName,
-                        Score = src.Score,
-                        Bananas = src.Bananas,
-                        Costume = src.Costume,
-                        Date = src.Date,
-                        IsCurrentPlayer = true
-                    });
-                    break;
-                }
-            }
         }
 
         return result;
@@ -166,16 +170,26 @@ public sealed class LeaderboardManager
     private void SeedInitialLeaderboard()
     {
         _entries.Clear();
-        _entries.Add(new GlobalLeaderboardEntry { Rank = 1, AccountId = "seed_1", PlayerName = "BananaKing99", Score = 148250, Bananas = 2450, Costume = "dojo" });
-        _entries.Add(new GlobalLeaderboardEntry { Rank = 2, AccountId = "seed_2", PlayerName = "SuperChimp", Score = 112400, Bananas = 1820, Costume = "super" });
-        _entries.Add(new GlobalLeaderboardEntry { Rank = 3, AccountId = "seed_3", PlayerName = "PiggySpeed", Score = 94800, Bananas = 1530, Costume = "xmas" });
-        _entries.Add(new GlobalLeaderboardEntry { Rank = 4, AccountId = "seed_4", PlayerName = "NinjaRider", Score = 81500, Bananas = 1290, Costume = "dojo" });
-        _entries.Add(new GlobalLeaderboardEntry { Rank = 5, AccountId = "seed_5", PlayerName = "JungleHero", Score = 67200, Bananas = 980, Costume = "default" });
-        _entries.Add(new GlobalLeaderboardEntry { Rank = 6, AccountId = "seed_6", PlayerName = "GhostMonkey", Score = 55900, Bananas = 840, Costume = "halloween" });
-        _entries.Add(new GlobalLeaderboardEntry { Rank = 7, AccountId = "seed_7", PlayerName = "BerryHopper", Score = 48300, Bananas = 710, Costume = "default" });
-        _entries.Add(new GlobalLeaderboardEntry { Rank = 8, AccountId = "seed_8", PlayerName = "RetroRunner", Score = 41100, Bananas = 630, Costume = "super" });
-        _entries.Add(new GlobalLeaderboardEntry { Rank = 9, AccountId = "seed_9", PlayerName = "PigMaster", Score = 35400, Bananas = 520, Costume = "default" });
-        _entries.Add(new GlobalLeaderboardEntry { Rank = 10, AccountId = "seed_10", PlayerName = "Chimpster", Score = 29800, Bananas = 410, Costume = "default" });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 1, AccountId = "seed_1", PlayerName = "BananaKing99", Score = 158400, Bananas = 2840, Costume = "dojo", IsFriend = true });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 2, AccountId = "seed_2", PlayerName = "SuperChimp", Score = 124800, Bananas = 2150, Costume = "super", IsFriend = true });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 3, AccountId = "seed_3", PlayerName = "PiggySpeed", Score = 98700, Bananas = 1680, Costume = "xmas", IsFriend = false });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 4, AccountId = "seed_4", PlayerName = "NinjaRider", Score = 84500, Bananas = 1420, Costume = "dojo", IsFriend = true });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 5, AccountId = "seed_5", PlayerName = "JungleHero", Score = 71200, Bananas = 1080, Costume = "default", IsFriend = false });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 6, AccountId = "seed_6", PlayerName = "GhostMonkey", Score = 58900, Bananas = 890, Costume = "halloween", IsFriend = true });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 7, AccountId = "seed_7", PlayerName = "BerryHopper", Score = 49200, Bananas = 740, Costume = "default", IsFriend = true });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 8, AccountId = "seed_8", PlayerName = "RetroRunner", Score = 42500, Bananas = 650, Costume = "super", IsFriend = false });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 9, AccountId = "seed_9", PlayerName = "PigMaster", Score = 36800, Bananas = 530, Costume = "default", IsFriend = true });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 10, AccountId = "seed_10", PlayerName = "Chimpster", Score = 31200, Bananas = 420, Costume = "default", IsFriend = false });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 11, AccountId = "seed_11", PlayerName = "SwiftTail", Score = 27500, Bananas = 370, Costume = "xmas", IsFriend = true });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 12, AccountId = "seed_12", PlayerName = "TurboOink", Score = 24100, Bananas = 310, Costume = "default", IsFriend = false });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 13, AccountId = "seed_13", PlayerName = "ApeEscape", Score = 21400, Bananas = 280, Costume = "dojo", IsFriend = true });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 14, AccountId = "seed_14", PlayerName = "BaconBlitz", Score = 18900, Bananas = 240, Costume = "halloween", IsFriend = false });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 15, AccountId = "seed_15", PlayerName = "GoldenSnack", Score = 16200, Bananas = 195, Costume = "default", IsFriend = false });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 16, AccountId = "seed_16", PlayerName = "WildChimp", Score = 13800, Bananas = 160, Costume = "super", IsFriend = true });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 17, AccountId = "seed_17", PlayerName = "PiggyPuff", Score = 11500, Bananas = 130, Costume = "default", IsFriend = false });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 18, AccountId = "seed_18", PlayerName = "JungleDash", Score = 9400, Bananas = 95, Costume = "xmas", IsFriend = true });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 19, AccountId = "seed_19", PlayerName = "MonkeyMagic", Score = 7800, Bananas = 75, Costume = "default", IsFriend = false });
+        _entries.Add(new GlobalLeaderboardEntry { Rank = 20, AccountId = "seed_20", PlayerName = "OinkRider", Score = 5600, Bananas = 50, Costume = "default", IsFriend = false });
         RecomputeRanks();
     }
 
