@@ -861,8 +861,8 @@ public partial class Main : Node2D
         if (_inputConfig.DisplayMode == DisplayModeOption.Borderless)
         {
             DisplayServer.WindowSetCurrentScreen(screen);
-            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
             DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, true);
+            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
             if (screenSize.X > 0 && screenSize.Y > 0)
             {
                 DisplayServer.WindowSetPosition(screenPos);
@@ -872,8 +872,8 @@ public partial class Main : Node2D
         else
         {
             DisplayServer.WindowSetCurrentScreen(screen);
-            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
             DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, false);
+            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
             ApplyWindowedResolution(_inputConfig.ResolutionWidth, _inputConfig.ResolutionHeight, screen);
         }
 
@@ -887,16 +887,24 @@ public partial class Main : Node2D
         int targetH = height;
         if (usable.Size.X > 0 && usable.Size.Y > 0)
         {
-            if (targetW > usable.Size.X || targetH > usable.Size.Y)
+            int marginX = 80;
+            int marginY = 90;
+            int maxW = usable.Size.X > marginX ? usable.Size.X - marginX : usable.Size.X;
+            int maxH = usable.Size.Y > marginY ? usable.Size.Y - marginY : usable.Size.Y;
+
+            if (targetW > maxW || targetH > maxH)
             {
-                float fit = Mathf.Min((float)usable.Size.X / targetW, (float)usable.Size.Y / targetH);
+                float fit = Mathf.Min((float)maxW / targetW, (float)maxH / targetH);
                 targetW = Mathf.Max(640, Mathf.RoundToInt(targetW * fit));
                 targetH = Mathf.Max(360, Mathf.RoundToInt(targetH * fit));
             }
+
             Vector2I pos = new Vector2I(
                 usable.Position.X + (usable.Size.X - targetW) / 2,
                 usable.Position.Y + (usable.Size.Y - targetH) / 2
             );
+            pos.Y = Mathf.Max(usable.Position.Y + 36, pos.Y);
+
             DisplayServer.WindowSetSize(new Vector2I(targetW, targetH));
             DisplayServer.WindowSetPosition(pos);
         }
