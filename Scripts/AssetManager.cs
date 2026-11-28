@@ -21,6 +21,7 @@ public class AssetManager
     private readonly Dictionary<string, AudioStream> _musicStreams = new Dictionary<string, AudioStream>(StringComparer.OrdinalIgnoreCase);
     private int _soundPlayerIndex;
     private readonly Node _rootNode;
+    private readonly RandomNumberGenerator _audioRng = new RandomNumberGenerator();
     private bool _musicLooping = true;
 
     public IReadOnlyDictionary<string, SpriteSheet> SpriteSheets => _sheets;
@@ -30,6 +31,7 @@ public class AssetManager
     public AssetManager(Node rootNode)
     {
         _rootNode = rootNode;
+        _audioRng.Randomize();
         _musicPlayer = new AudioStreamPlayer();
         _musicPlayer.Finished += OnMusicFinished;
         _rootNode.AddChild(_musicPlayer);
@@ -408,7 +410,7 @@ public class AssetManager
         return null;
     }
 
-    public void PlaySound(string soundName)
+    public void PlaySound(string soundName, float pitchVariance = 0.04f, float volumeVarianceDb = 0.8f)
     {
         if (string.IsNullOrEmpty(soundName))
         {
@@ -425,12 +427,17 @@ public class AssetManager
             }
         }
 
+        float pitch = 1.0f + _audioRng.RandfRange(-pitchVariance, pitchVariance);
+        float vol = _audioRng.RandfRange(-volumeVarianceDb, 0.0f);
+
         for (int i = 0; i < _soundPlayers.Count; i++)
         {
             AudioStreamPlayer player = _soundPlayers[i];
             if (!player.Playing)
             {
                 player.Stream = stream;
+                player.PitchScale = pitch;
+                player.VolumeDb = vol;
                 player.Play();
                 return;
             }
@@ -441,6 +448,54 @@ public class AssetManager
             AudioStreamPlayer fallbackPlayer = _soundPlayers[_soundPlayerIndex % _soundPlayers.Count];
             _soundPlayerIndex++;
             fallbackPlayer.Stream = stream;
+            fallbackPlayer.PitchScale = pitch;
+            fallbackPlayer.VolumeDb = vol;
+            fallbackPlayer.Play();
+        }
+    }
+
+    public void PlaySoundAt(string soundName, float relativeX, float maxDistance = 480.0f)
+    {
+        if (string.IsNullOrEmpty(soundName))
+        {
+            return;
+        }
+
+        string bname = Path.GetFileName(soundName);
+        if (!_sounds.TryGetValue(bname, out AudioStream stream))
+        {
+            string nameNoExt = Path.GetFileNameWithoutExtension(soundName);
+            if (!_sounds.TryGetValue(nameNoExt, out stream))
+            {
+                return;
+            }
+        }
+
+        float dist = Mathf.Abs(relativeX);
+        float norm = Mathf.Clamp(dist / maxDistance, 0.0f, 1.0f);
+        float attenDb = -norm * 18.0f;
+        float pitch = 1.0f + _audioRng.RandfRange(-0.03f, 0.03f);
+
+        for (int i = 0; i < _soundPlayers.Count; i++)
+        {
+            AudioStreamPlayer player = _soundPlayers[i];
+            if (!player.Playing)
+            {
+                player.Stream = stream;
+                player.PitchScale = pitch;
+                player.VolumeDb = attenDb;
+                player.Play();
+                return;
+            }
+        }
+
+        if (_soundPlayers.Count > 0)
+        {
+            AudioStreamPlayer fallbackPlayer = _soundPlayers[_soundPlayerIndex % _soundPlayers.Count];
+            _soundPlayerIndex++;
+            fallbackPlayer.Stream = stream;
+            fallbackPlayer.PitchScale = pitch;
+            fallbackPlayer.VolumeDb = attenDb;
             fallbackPlayer.Play();
         }
     }

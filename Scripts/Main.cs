@@ -15,6 +15,7 @@ public enum GameState
     GraphicsSettings,
     Help,
     Credits,
+    Controls,
     Playing,
     Paused,
     GameOver
@@ -64,6 +65,10 @@ public partial class Main : Node2D
     private AssetManager _assetMgr;
     private LevelManager _levelMgr;
     private Hero _hero;
+    private readonly CameraController _camera = new CameraController();
+    private readonly ComboTracker _combo = new ComboTracker();
+    private readonly MissionManager _missions = new MissionManager();
+    private readonly ReplayRecorder _replayRecorder = new ReplayRecorder();
 
     private GameState _state = GameState.Loading;
     private float _loadingTimer = 0.0f;
@@ -108,8 +113,25 @@ public partial class Main : Node2D
     private Rect2 _origSettingsHelpRect;
     private Rect2 _origSettingsSoundRect;
     private Rect2 _origSettingsCreditsRect;
+    private Rect2 _origSettingsControlsRect;
     private Rect2 _origSettingsGraphicsRect;
     private Rect2 _origSettingsBackRect;
+    private static readonly RemapAction[] ControlsActions =
+    {
+        RemapAction.MonkeyJump,
+        RemapAction.PigJump,
+        RemapAction.SmartJump,
+        RemapAction.Pause,
+        RemapAction.Store,
+        RemapAction.Settings
+    };
+
+    private readonly Rect2[] _controlsRowRects = new Rect2[6];
+    private readonly Rect2[] _controlsKeyBtnRects = new Rect2[6];
+    private int _controlsSelectedIndex = 0;
+    private int _rebindingActionIndex = -1;
+    private Rect2 _controlsBackBtnRect;
+    private Rect2 _controlsResetBtnRect;
     private int _origSettingsSelectedIndex = 0;
     private GameState _graphicsReturnState = GameState.Menu;
 
@@ -461,7 +483,13 @@ public partial class Main : Node2D
                 }
             }
 
-            _session.SetSavedStats(hs, tc, wings, streak, unlockedCostumes, equippedCostume);
+            int totalBananas = 0;
+            if (root.TryGetProperty("total_bananas", out JsonElement tbEl) && tbEl.ValueKind == JsonValueKind.Number)
+            {
+                totalBananas = tbEl.GetInt32();
+            }
+
+            _session.SetSavedStats(hs, tc, wings, streak, unlockedCostumes, equippedCostume, totalBananas);
         }
         catch (Exception ex)
         {
@@ -488,9 +516,10 @@ public partial class Main : Node2D
 
             var data = new
             {
-                version = 3,
+                version = 4,
                 high_score = _session.HighScore,
                 total_coins = _session.TotalCoins,
+                total_bananas = _session.TotalBananasCollected,
                 wings_count = _session.WingsCount,
                 record_streak = _session.RecordStreak,
                 equipped_costume = _session.EquippedCostumeId,
@@ -554,6 +583,9 @@ public partial class Main : Node2D
         _levelMgr.GroundY = _currentGroundY;
         _hero.Reset();
         _levelMgr.Reset();
+        _camera.Reset();
+        _combo.Reset();
+        _replayRecorder.Start((ulong)DateTime.UtcNow.Ticks, _season);
         _prevBgXMountains = _bgXMountains;
         _prevBgXHills = _bgXHills;
         _prevBgXTrees = _bgXTrees;
@@ -615,7 +647,7 @@ public partial class Main : Node2D
 
         bool unlocked = item.Kind == StoreItemKind.Costume && _session.IsCostumeUnlocked(item.Id);
         bool equipped = item.Kind == StoreItemKind.Costume && _session.IsCostumeEquipped(item.Id);
-        StoreAction action = StoreCatalog.ResolveAction(item, _session.TotalCoins, unlocked, equipped);
+        StoreAction action = StoreCatalog.ResolveAction(item, _session.TotalCoins, _session.TotalBananasCollected, unlocked, equipped);
 
         switch (action)
         {
@@ -644,10 +676,12 @@ public partial class Main : Node2D
                 }
                 else if (item.Kind == StoreItemKind.CoinPack)
                 {
-                    _session.AddTotalCoins(item.GrantAmount);
-                    _assetMgr.PlaySound("coins_purchased.wav");
-                    SaveGameData();
-                    SetStoreFeedback($"CLAIMED +{item.GrantAmount:N0} MONKEY BUCKS!", Colors.Gold);
+                    if (_session.TryExchangeBananasForCoins(item.Price, item.GrantAmount))
+                    {
+                        _assetMgr.PlaySound("coins_purchased.wav");
+                        SaveGameData();
+                        SetStoreFeedback($"EXCHANGED {item.Price} BANANAS FOR +{item.GrantAmount:N0} BUCKS!", Colors.Gold, 2.2f);
+                    }
                 }
                 break;
 
@@ -675,8 +709,16 @@ public partial class Main : Node2D
 
             case StoreAction.InsufficientFunds:
                 _assetMgr.PlaySound("splat8.wav");
-                int needed = Math.Max(1, item.Price - _session.TotalCoins);
-                SetStoreFeedback($"NEED {needed} MORE MONKEY BUCKS!", Colors.OrangeRed);
+                if (item.Kind == StoreItemKind.CoinPack)
+                {
+                    int neededBananas = Math.Max(1, item.Price - _session.TotalBananasCollected);
+                    SetStoreFeedback($"NEED {neededBananas} MORE BANANAS!", Colors.OrangeRed);
+                }
+                else
+                {
+                    int neededCoins = Math.Max(1, item.Price - _session.TotalCoins);
+                    SetStoreFeedback($"NEED {neededCoins} MORE MONKEY BUCKS!", Colors.OrangeRed);
+                }
                 break;
         }
     }
@@ -907,6 +949,19 @@ public partial class Main : Node2D
         _mouseInactiveTimer = 0.0f;
     }
 
+    private void OpenControls()
+    {
+        _state = GameState.Controls;
+        _controlsSelectedIndex = 0;
+        _rebindingActionIndex = -1;
+        _inputRouter.Reset();
+        _mouseInactiveTimer = 0.0f;
+        if (Input.MouseMode != Input.MouseModeEnum.Visible)
+        {
+            Input.MouseMode = Input.MouseModeEnum.Visible;
+        }
+    }
+
     private void ToggleSoundMuted()
     {
         _inputConfig.SoundMuted = !_inputConfig.SoundMuted;
@@ -939,9 +994,12 @@ public partial class Main : Node2D
                 OpenCredits();
                 break;
             case 3:
-                OpenGraphicsSettings(GameState.Settings);
+                OpenControls();
                 break;
             case 4:
+                OpenGraphicsSettings(GameState.Settings);
+                break;
+            case 5:
                 StartMenu();
                 break;
         }
@@ -1053,19 +1111,19 @@ public partial class Main : Node2D
                 _mouseInactiveTimer += 0.8f;
             }
 
-            if (_state == GameState.Menu && _captureState == KeyCaptureState.AwaitingKey)
+            if (_state == GameState.Controls && _rebindingActionIndex >= 0)
             {
-                if (keyEvent.Keycode == Key.Escape)
+                if (keyEvent.Keycode == Key.Escape && ControlsActions[_rebindingActionIndex] != RemapAction.Pause)
                 {
-                    _captureState = KeyCaptureState.Cancelled;
-                    _captureFeedbackTimer = 1.5f;
+                    _rebindingActionIndex = -1;
+                    _assetMgr.PlaySound("splat8.wav");
                 }
-                else if (keyEvent.Keycode != Key.F1 && keyEvent.Keycode != Key.F2 && keyEvent.Keycode != Key.F3 && keyEvent.Keycode != Key.F11 && keyEvent.Keycode != Key.None)
+                else if (keyEvent.Keycode != Key.None && keyEvent.Keycode != Key.F1 && keyEvent.Keycode != Key.F2 && keyEvent.Keycode != Key.F3 && keyEvent.Keycode != Key.F11)
                 {
-                    _inputConfig.SetPrimaryJumpKey(keyEvent.Keycode);
+                    _inputConfig.SetKeyForAction(ControlsActions[_rebindingActionIndex], keyEvent.Keycode);
                     _inputConfig.Save();
-                    _captureState = KeyCaptureState.Confirmed;
-                    _captureFeedbackTimer = 1.8f;
+                    _rebindingActionIndex = -1;
+                    _assetMgr.PlaySound("coin.wav");
                 }
                 return;
             }
@@ -1143,7 +1201,7 @@ public partial class Main : Node2D
                         StartMenu();
                     }
                 }
-                else if ((_state == GameState.Help || _state == GameState.Credits) && keyEvent.Keycode == Key.Escape)
+                else if ((_state == GameState.Help || _state == GameState.Credits || _state == GameState.Controls) && keyEvent.Keycode == Key.Escape)
                 {
                     OpenSettings();
                 }
@@ -1173,19 +1231,7 @@ public partial class Main : Node2D
             }
             else if (_state == GameState.Menu)
             {
-                if (keyEvent.Keycode == Key.K)
-                {
-                    _captureState = KeyCaptureState.AwaitingKey;
-                    _captureFeedbackTimer = 0.0f;
-                }
-                else if (keyEvent.Keycode == Key.R)
-                {
-                    _inputConfig.ResetToDefaults();
-                    _inputConfig.Save();
-                    _captureState = KeyCaptureState.Confirmed;
-                    _captureFeedbackTimer = 1.8f;
-                }
-                else if (keyEvent.Keycode == Key.S)
+                if (keyEvent.Keycode == Key.S)
                 {
                     OpenStore();
                 }
@@ -1212,6 +1258,10 @@ public partial class Main : Node2D
                 {
                     OpenGraphicsSettings(GameState.Settings);
                 }
+                else if (keyEvent.Keycode == Key.K)
+                {
+                    OpenControls();
+                }
                 else if (keyEvent.Keycode == Key.M)
                 {
                     ToggleSoundMuted();
@@ -1226,23 +1276,64 @@ public partial class Main : Node2D
                 }
                 else if (keyEvent.Keycode == Key.Left || keyEvent.Keycode == Key.A)
                 {
-                    _origSettingsSelectedIndex = (_origSettingsSelectedIndex + 4) % 5;
+                    _origSettingsSelectedIndex = (_origSettingsSelectedIndex + 5) % 6;
                 }
                 else if (keyEvent.Keycode == Key.Right || keyEvent.Keycode == Key.D)
                 {
-                    _origSettingsSelectedIndex = (_origSettingsSelectedIndex + 1) % 5;
+                    _origSettingsSelectedIndex = (_origSettingsSelectedIndex + 1) % 6;
                 }
                 else if (keyEvent.Keycode == Key.Up || keyEvent.Keycode == Key.W)
                 {
-                    _origSettingsSelectedIndex = _origSettingsSelectedIndex == 3 ? 1 : 3;
+                    _origSettingsSelectedIndex = _origSettingsSelectedIndex >= 3 ? (_origSettingsSelectedIndex == 4 ? 3 : 1) : 3;
                 }
                 else if (keyEvent.Keycode == Key.Down || keyEvent.Keycode == Key.S)
                 {
-                    _origSettingsSelectedIndex = _origSettingsSelectedIndex < 3 ? 3 : 4;
+                    _origSettingsSelectedIndex = _origSettingsSelectedIndex < 3 ? 3 : (_origSettingsSelectedIndex == 3 ? 4 : 5);
                 }
                 else if (keyEvent.Keycode == Key.Space || keyEvent.Keycode == Key.Enter)
                 {
                     ExecuteOrigSettingsSelection();
+                }
+            }
+            else if (_state == GameState.Controls)
+            {
+                if (keyEvent.Keycode == Key.Escape || keyEvent.Keycode == Key.B)
+                {
+                    OpenSettings();
+                }
+                else if (keyEvent.Keycode == Key.Up || keyEvent.Keycode == Key.W)
+                {
+                    _controlsSelectedIndex = (_controlsSelectedIndex + 7) % 8;
+                }
+                else if (keyEvent.Keycode == Key.Down || keyEvent.Keycode == Key.S)
+                {
+                    _controlsSelectedIndex = (_controlsSelectedIndex + 1) % 8;
+                }
+                else if (keyEvent.Keycode == Key.R)
+                {
+                    _inputConfig.ResetToDefaults();
+                    _inputConfig.Save();
+                    _rebindingActionIndex = -1;
+                    _assetMgr.PlaySound("coins_spent.wav");
+                }
+                else if (keyEvent.Keycode == Key.Space || keyEvent.Keycode == Key.Enter)
+                {
+                    if (_controlsSelectedIndex < 6)
+                    {
+                        _rebindingActionIndex = _controlsSelectedIndex;
+                        _assetMgr.PlaySound("coin.wav");
+                    }
+                    else if (_controlsSelectedIndex == 6)
+                    {
+                        _inputConfig.ResetToDefaults();
+                        _inputConfig.Save();
+                        _rebindingActionIndex = -1;
+                        _assetMgr.PlaySound("coins_spent.wav");
+                    }
+                    else if (_controlsSelectedIndex == 7)
+                    {
+                        OpenSettings();
+                    }
                 }
             }
             else if (_state == GameState.GraphicsSettings)
@@ -1376,11 +1467,6 @@ public partial class Main : Node2D
                         {
                             OpenSettings();
                         }
-                        else if (_keybindBtnRect.HasPoint(m))
-                        {
-                            _captureState = KeyCaptureState.AwaitingKey;
-                            _captureFeedbackTimer = 0.0f;
-                        }
                     }
                     else if (_state == GameState.Settings)
                     {
@@ -1400,9 +1486,44 @@ public partial class Main : Node2D
                         {
                             OpenCredits();
                         }
+                        else if (_origSettingsControlsRect.HasPoint(m))
+                        {
+                            OpenControls();
+                        }
                         else if (_origSettingsGraphicsRect.HasPoint(m))
                         {
                             OpenGraphicsSettings(GameState.Settings);
+                        }
+                    }
+                    else if (_state == GameState.Controls)
+                    {
+                        if (_rebindingActionIndex >= 0)
+                        {
+                            _rebindingActionIndex = -1;
+                        }
+                        else if (_controlsBackBtnRect.HasPoint(m))
+                        {
+                            OpenSettings();
+                        }
+                        else if (_controlsResetBtnRect.HasPoint(m))
+                        {
+                            _inputConfig.ResetToDefaults();
+                            _inputConfig.Save();
+                            _rebindingActionIndex = -1;
+                            _assetMgr.PlaySound("coins_spent.wav");
+                        }
+                        else
+                        {
+                            for (int i = 0; i < ControlsActions.Length; i++)
+                            {
+                                if (_controlsKeyBtnRects[i].HasPoint(m) || _controlsRowRects[i].HasPoint(m))
+                                {
+                                    _controlsSelectedIndex = i;
+                                    _rebindingActionIndex = i;
+                                    _assetMgr.PlaySound("coin.wav");
+                                    break;
+                                }
+                            }
                         }
                     }
                     else if (_state == GameState.GraphicsSettings)
@@ -1613,9 +1734,44 @@ public partial class Main : Node2D
                     {
                         OpenCredits();
                     }
+                    else if (_origSettingsControlsRect.HasPoint(tPos))
+                    {
+                        OpenControls();
+                    }
                     else if (_origSettingsGraphicsRect.HasPoint(tPos))
                     {
                         OpenGraphicsSettings(GameState.Settings);
+                    }
+                }
+                else if (_state == GameState.Controls)
+                {
+                    if (_rebindingActionIndex >= 0)
+                    {
+                        _rebindingActionIndex = -1;
+                    }
+                    else if (_controlsBackBtnRect.HasPoint(tPos))
+                    {
+                        OpenSettings();
+                    }
+                    else if (_controlsResetBtnRect.HasPoint(tPos))
+                    {
+                        _inputConfig.ResetToDefaults();
+                        _inputConfig.Save();
+                        _rebindingActionIndex = -1;
+                        _assetMgr.PlaySound("coins_spent.wav");
+                    }
+                    else
+                    {
+                        for (int i = 0; i < ControlsActions.Length; i++)
+                        {
+                            if (_controlsKeyBtnRects[i].HasPoint(tPos) || _controlsRowRects[i].HasPoint(tPos))
+                            {
+                                _controlsSelectedIndex = i;
+                                _rebindingActionIndex = i;
+                                _assetMgr.PlaySound("coin.wav");
+                                break;
+                            }
+                        }
                     }
                 }
                 else if (_state == GameState.GraphicsSettings)
@@ -1895,23 +2051,66 @@ public partial class Main : Node2D
             }
             else if (leftJust)
             {
-                _origSettingsSelectedIndex = (_origSettingsSelectedIndex + 4) % 5;
+                _origSettingsSelectedIndex = (_origSettingsSelectedIndex + 5) % 6;
             }
             else if (rightJust)
             {
-                _origSettingsSelectedIndex = (_origSettingsSelectedIndex + 1) % 5;
+                _origSettingsSelectedIndex = (_origSettingsSelectedIndex + 1) % 6;
             }
             else if (upJust)
             {
-                _origSettingsSelectedIndex = _origSettingsSelectedIndex == 3 ? 1 : 3;
+                _origSettingsSelectedIndex = _origSettingsSelectedIndex >= 3 ? (_origSettingsSelectedIndex == 4 ? 3 : 1) : 3;
             }
             else if (downJust)
             {
-                _origSettingsSelectedIndex = _origSettingsSelectedIndex < 3 ? 3 : 4;
+                _origSettingsSelectedIndex = _origSettingsSelectedIndex < 3 ? 3 : (_origSettingsSelectedIndex == 3 ? 4 : 5);
             }
             else if (confirmJust)
             {
                 ExecuteOrigSettingsSelection();
+            }
+        }
+        else if (_state == GameState.Controls)
+        {
+            if (_rebindingActionIndex == -1)
+            {
+                if (cancelJust || startJust)
+                {
+                    OpenSettings();
+                }
+                else if (upJust)
+                {
+                    _controlsSelectedIndex = (_controlsSelectedIndex + 7) % 8;
+                }
+                else if (downJust)
+                {
+                    _controlsSelectedIndex = (_controlsSelectedIndex + 1) % 8;
+                }
+                else if (confirmJust)
+                {
+                    if (_controlsSelectedIndex < 6)
+                    {
+                        _rebindingActionIndex = _controlsSelectedIndex;
+                        _assetMgr.PlaySound("coin.wav");
+                    }
+                    else if (_controlsSelectedIndex == 6)
+                    {
+                        _inputConfig.ResetToDefaults();
+                        _inputConfig.Save();
+                        _assetMgr.PlaySound("coins_spent.wav");
+                    }
+                    else if (_controlsSelectedIndex == 7)
+                    {
+                        OpenSettings();
+                    }
+                }
+            }
+            else
+            {
+                if (cancelJust)
+                {
+                    _rebindingActionIndex = -1;
+                }
             }
         }
         else if (_state == GameState.GraphicsSettings)
@@ -2142,6 +2341,8 @@ public partial class Main : Node2D
         else if (_state == GameState.Playing)
         {
             _clock.Step(dt, FixedTick);
+            _camera.Update(dt, _currentSpeed, _baseSpeed);
+            _camera.ApplyToNode(_worldCanvas);
         }
 
         _worldCanvas.QueueRedraw();
@@ -2212,6 +2413,15 @@ public partial class Main : Node2D
             return;
         }
 
+        if (_camera.ConsumeHitStop(dt))
+        {
+            return;
+        }
+
+        _replayRecorder.RecordFrame(_clock.Ticks, _hero.PigJumpPressed, _hero.MonkeyJumpPressed);
+        _combo.Update(dt);
+        _missions.ReportProgress(MissionType.Distance, (int)_levelMgr.CurrentWorldX);
+
         _prevBgXMountains = _bgXMountains;
         _prevBgXHills = _bgXHills;
         _prevBgXTrees = _bgXTrees;
@@ -2274,8 +2484,19 @@ public partial class Main : Node2D
                 _spatialGrid.Insert(ent, bounds);
             }
 
+            Rect2 heroPickupBox = _hero.GetPickupCollectorCollider();
+            Rect2 prevHeroPickupBox = _hero.GetPrevPickupCollectorCollider();
+            float speedDx = Mathf.Max(8.0f, _currentSpeed * dt);
+            Rect2 sweptPickupCollector = heroPickupBox.Merge(prevHeroPickupBox);
+            sweptPickupCollector = new Rect2(
+                sweptPickupCollector.Position.X - speedDx - 10.0f,
+                sweptPickupCollector.Position.Y - 8.0f,
+                sweptPickupCollector.Size.X + speedDx + 20.0f,
+                sweptPickupCollector.Size.Y + 16.0f
+            );
+
             _queryResults.Clear();
-            Rect2 playerArea = sweptPig.Merge(sweptMonkey);
+            Rect2 playerArea = sweptPig.Merge(sweptMonkey).Merge(sweptPickupCollector);
             _spatialGrid.Query(playerArea, _queryResults);
 
             for (int i = 0; i < _queryResults.Count; i++)
@@ -2296,11 +2517,19 @@ public partial class Main : Node2D
                     {
                         if (_hero.IsInvincible)
                         {
+                            _camera.AddTrauma(0.35f);
+                            _camera.TriggerHitStop(0.04f);
+                            _combo.AddTrick(2);
+                            _missions.ReportProgress(MissionType.JumpObstacles, 1);
                             _levelMgr.ExplodeObstacle(ent);
-                            _session.AddPickupBonus(100);
+                            _session.AddPickupBonus(_combo.CalculateScore(100));
                         }
                         else
                         {
+                            _camera.AddTrauma(0.75f);
+                            _camera.TriggerHitStop(0.08f);
+                            _combo.BreakCombo();
+                            _replayRecorder.Finish(_session.Score, _levelMgr.CurrentWorldX);
                             _hero.Crash();
                             _levelMgr.ExplodeObstacle(ent);
                             break;
@@ -2312,29 +2541,43 @@ public partial class Main : Node2D
                     Rect2 itemBox = _levelMgr.GetPickupCollider(ent);
                     bool collidesPig = SpatialGrid.CheckContinuousCollision(prevPigBox, pigBox, itemBox);
                     bool collidesMonkey = SpatialGrid.CheckContinuousCollision(prevMonkeyBox, monkeyBox, itemBox);
-                    if (collidesPig || collidesMonkey)
+                    bool collidesCollector = sweptPickupCollector.Intersects(itemBox)
+                        || SpatialGrid.CheckContinuousCollision(prevHeroPickupBox, heroPickupBox, itemBox);
+
+                    if (collidesPig || collidesMonkey || collidesCollector)
                     {
                         ent.Collected = true;
                         switch (ent.PickupType)
                         {
                             case PickupKind.RipeBanana:
+                                _session.CollectBanana(true);
+                                _combo.AddTrick(2);
+                                _missions.ReportProgress(MissionType.CollectBananas, 1);
+                                _missions.ReportProgress(MissionType.ReachMultiplier, (int)_combo.Multiplier);
+                                _camera.AddTrauma(0.12f);
                                 _session.AddStreak();
-                                _session.AddPickupBonus(100);
+                                _session.AddPickupBonus(_combo.CalculateScore(100));
                                 _assetMgr.PlaySound("score_ring_ripe.wav");
                                 break;
                             case PickupKind.Banana:
+                                _session.CollectBanana(false);
+                                _combo.AddTrick(1);
+                                _missions.ReportProgress(MissionType.CollectBananas, 1);
+                                _missions.ReportProgress(MissionType.ReachMultiplier, (int)_combo.Multiplier);
                                 _session.AddStreak();
-                                _session.AddPickupBonus(50);
+                                _session.AddPickupBonus(_combo.CalculateScore(50));
                                 _assetMgr.PlaySound("score_ring.wav");
                                 break;
                             case PickupKind.Coin:
                                 _session.AddCoin(1);
-                                _session.AddPickupBonus(25);
+                                _session.AddPickupBonus(_combo.CalculateScore(25));
                                 _assetMgr.PlaySound("coin.wav");
                                 break;
                             case PickupKind.Pepper:
                                 _hero.MakeInvincible(8.0f);
-                                _session.AddPickupBonus(200);
+                                _combo.AddTrick(3);
+                                _camera.AddTrauma(0.40f);
+                                _session.AddPickupBonus(_combo.CalculateScore(200));
                                 _assetMgr.PlaySound("score_ring_pepper.wav");
                                 break;
                         }
@@ -2664,6 +2907,10 @@ public partial class Main : Node2D
         {
             DrawCreditsSprites(canvas, vpW, vpH, uiScale, safe);
         }
+        else if (_state == GameState.Controls)
+        {
+            DrawControlsSprites(canvas, vpW, vpH, uiScale, safe);
+        }
         else if (_state == GameState.Playing || _state == GameState.Paused)
         {
             float pauseSz = 84.0f * uiScale;
@@ -2876,68 +3123,10 @@ public partial class Main : Node2D
             Vector2 optSz = hvdBig.GetStringSize("SETTINGS", HorizontalAlignment.Left, -1.0f, storeLblSz);
             DrawShadowedString(canvas, hvdBig, new Vector2(_settingsBtnRect.Position.X + (_settingsBtnRect.Size.X - optSz.X) * 0.5f, _settingsBtnRect.End.Y + 32.0f * uiScale), "SETTINGS", storeLblSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.65f);
 
-            Key primaryKey = _inputConfig.PrimaryJumpKey;
-            if (_captureState != _cachedBindState || primaryKey != _cachedBindKey)
-            {
-                _cachedBindState = _captureState;
-                _cachedBindKey = primaryKey;
-                _cachedBindText = _captureState switch
-                {
-                    KeyCaptureState.AwaitingKey => "PRESS ANY KEY...",
-                    KeyCaptureState.Confirmed => $"SAVED: [{_inputConfig.GetPrimaryJumpKeyName()}]",
-                    KeyCaptureState.Cancelled => "CANCELLED",
-                    _ => $"JUMP KEY: [{_inputConfig.GetPrimaryJumpKeyName()}]"
-                };
-            }
-
-            int bindFontSz = Mathf.Max(16, Mathf.RoundToInt(28.0f * uiScale));
-            Vector2 bSz = hvdBig.GetStringSize(_cachedBindText, HorizontalAlignment.Left, -1.0f, bindFontSz);
-            float btnW = Mathf.Max(430.0f * uiScale, bSz.X + 76.0f * uiScale);
-            float btnH = 62.0f * uiScale;
-            float hintY = safe.End.Y - 14.0f * uiScale;
-            float btnY = hintY - 46.0f * uiScale - btnH;
-            _keybindBtnRect = new Rect2(cx - btnW * 0.5f, btnY, btnW, btnH);
-
-            bool keyHov = _keybindBtnRect.HasPoint(_mousePos);
-            Color btnBg;
-            Color btnBorder;
-            Color textCol;
-            switch (_captureState)
-            {
-                case KeyCaptureState.AwaitingKey:
-                    btnBg = new Color(0.42f, 0.24f, 0.05f, 0.95f);
-                    btnBorder = Colors.Yellow;
-                    textCol = new Color(1.15f, 1.15f, 0.85f);
-                    break;
-                case KeyCaptureState.Confirmed:
-                    btnBg = new Color(0.14f, 0.36f, 0.12f, 0.95f);
-                    btnBorder = Colors.LimeGreen;
-                    textCol = new Color(0.80f, 1.15f, 0.80f);
-                    break;
-                case KeyCaptureState.Cancelled:
-                    btnBg = new Color(0.40f, 0.12f, 0.10f, 0.95f);
-                    btnBorder = Colors.IndianRed;
-                    textCol = new Color(1.15f, 0.78f, 0.78f);
-                    break;
-                default:
-                    btnBg = keyHov ? new Color(0.52f, 0.28f, 0.06f, 0.96f) : new Color(0.42f, 0.22f, 0.05f, 0.94f);
-                    btnBorder = keyHov ? Colors.Yellow : Colors.Gold;
-                    textCol = Colors.White;
-                    break;
-            }
-
-            DrawCartoonButton(canvas, _keybindBtnRect, _cachedBindText, keyHov || _captureState == KeyCaptureState.AwaitingKey, hvdBig, bindFontSz, uiScale, btnBg, btnBorder, textCol);
-
-            if (primaryKey != _cachedHintKey || string.IsNullOrEmpty(_cachedHintText))
-            {
-                _cachedHintKey = primaryKey;
-                _cachedHintText = $"[A]/[Left]: Monkey   |   [D]/[Right]: Pig   |   [{_inputConfig.GetPrimaryJumpKeyName()}]/Click: Smart Jump   |   [S] Store   |   [O] Settings   |   [G] Graphics   |   [K] Remap   |   [ESC] Quit";
-            }
-
-            int baseHintSz = Mathf.Max(14, Mathf.RoundToInt(22.0f * uiScale));
-            int hintFontSz = FitFontSize(hvdBig, _cachedHintText, baseHintSz, safe.Size.X - 24.0f * uiScale, 12);
-            Vector2 hSz = hvdBig.GetStringSize(_cachedHintText, HorizontalAlignment.Left, -1.0f, hintFontSz);
-            DrawShadowedString(canvas, hvdBig, new Vector2(cx - hSz.X * 0.5f, hintY), _cachedHintText, hintFontSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.72f);
+            int cleanHintSz = Mathf.Max(14, Mathf.RoundToInt(24.0f * uiScale));
+            string cleanHint = "[SPACE] Play   |   [S] Store   |   [O] Settings";
+            Vector2 hSz = hvdBig.GetStringSize(cleanHint, HorizontalAlignment.Left, -1.0f, cleanHintSz);
+            DrawShadowedString(canvas, hvdBig, new Vector2(cx - hSz.X * 0.5f, safe.End.Y - 18.0f * uiScale), cleanHint, cleanHintSz, new Color(1.0f, 1.0f, 1.0f, 0.80f), new Vector2(2.0f, 2.0f) * uiScale, 0.72f);
         }
         else if (_state == GameState.Store)
         {
@@ -2958,6 +3147,10 @@ public partial class Main : Node2D
         else if (_state == GameState.Credits)
         {
             DrawCreditsText(canvas, vpW, vpH, uiScale, safe, hvdBig);
+        }
+        else if (_state == GameState.Controls)
+        {
+            DrawControlsText(canvas, vpW, vpH, uiScale, safe, hvdBig, hvdSmall, tektonFont);
         }
         else if (_state == GameState.Playing || _state == GameState.Paused)
         {
@@ -3037,6 +3230,21 @@ public partial class Main : Node2D
             canvas.DrawString(hvdBig, new Vector2(safe.End.X - _cachedStreakSz.X, safe.Position.Y + 104.0f * uiScale), _cachedStreakStr, HorizontalAlignment.Left, -1.0f, streakFontSz, Colors.White);
         }
 
+        float comboY = safe.Position.Y + 128.0f * uiScale;
+
+        if (_combo.IsActive && _combo.Multiplier > 1.0f)
+        {
+            int comboFontSz = Mathf.Max(16, Mathf.RoundToInt(34.0f * uiScale));
+            string comboStr = $"COMBO {ComboTracker.GetTierName(_combo.ComboCount)} {_combo.Multiplier:0.0}x";
+            Vector2 cSz = hvdSmall.GetStringSize(comboStr, HorizontalAlignment.Left, -1.0f, comboFontSz);
+            float maxComboW = safe.Size.X * 0.6f;
+            int fitComboFontSz = FitFontSize(hvdSmall, comboStr, comboFontSz, maxComboW, 16);
+            cSz = hvdSmall.GetStringSize(comboStr, HorizontalAlignment.Left, -1.0f, fitComboFontSz);
+            float comboX = safe.Position.X + (safe.Size.X - cSz.X) * 0.5f;
+            canvas.DrawString(hvdSmall, new Vector2(comboX + 2.0f, comboY + 2.0f), comboStr, HorizontalAlignment.Left, -1.0f, fitComboFontSz, new Color(0.0f, 0.0f, 0.0f, 0.5f));
+            canvas.DrawString(hvdSmall, new Vector2(comboX, comboY), comboStr, HorizontalAlignment.Left, -1.0f, fitComboFontSz, Colors.Gold);
+        }
+
         if (_hero.IsInvincible)
         {
             float barMaxW = 280.0f * uiScale;
@@ -3050,6 +3258,16 @@ public partial class Main : Node2D
             int boostFontSz = Mathf.Max(14, Mathf.RoundToInt(26.0f * uiScale));
             Vector2 bSz = hvdSmall.GetStringSize("BOOST!", HorizontalAlignment.Left, -1.0f, boostFontSz);
             canvas.DrawString(hvdSmall, new Vector2(safe.Position.X + (safe.Size.X - bSz.X) * 0.5f, barY + barH + 28.0f * uiScale), "BOOST!", HorizontalAlignment.Left, -1.0f, boostFontSz, Colors.White);
+        }
+
+        if (_missions.ActiveMissions.Count > 0)
+        {
+            Mission activeMission = _missions.ActiveMissions[0];
+            int mFontSz = Mathf.Max(12, Mathf.RoundToInt(22.0f * uiScale));
+            string mStr = $"GOAL: {activeMission.Description} ({activeMission.CurrentProgress}/{activeMission.TargetValue})";
+            float maxGoalW = safe.Size.X * 0.5f - 24.0f * uiScale;
+            int fitGoalFontSz = FitFontSize(hvdSmall, mStr, mFontSz, maxGoalW, 12);
+            canvas.DrawString(hvdSmall, new Vector2(safe.Position.X + 24.0f * uiScale, safe.End.Y - 24.0f * uiScale), mStr, HorizontalAlignment.Left, -1.0f, fitGoalFontSz, new Color(1.0f, 1.0f, 1.0f, 0.75f));
         }
     }
 
@@ -3200,6 +3418,7 @@ public partial class Main : Node2D
             _cachedGoFooterHint = $"[SPACE] Replay   |   [M] Main Menu   |   {wingsKeyHint}";
         }
 
+
         int footerFontSz = Mathf.Max(14, Mathf.RoundToInt(24.0f * uiScale));
         float footerY = Mathf.Min(safe.End.Y - 10.0f * uiScale, boardY + 322.0f * boardScale);
         Vector2 krSz = tektonFont.GetStringSize(_cachedGoFooterHint, HorizontalAlignment.Left, -1.0f, footerFontSz);
@@ -3300,6 +3519,14 @@ public partial class Main : Node2D
             canvas.DrawTextureRect(wingIcon, new Rect2(safe.End.X - 242.0f * uiScale, safe.Position.Y + 72.0f * uiScale, wW, wH), false);
         }
 
+        Texture2D bananaStoreIcon = _assetMgr.GetTexture("banana_streak_icon.png", "menus/ui_sprite_sheet.kss");
+        if (bananaStoreIcon != null)
+        {
+            float bW = 38.0f * uiScale;
+            float bH = 50.0f * uiScale;
+            canvas.DrawTextureRect(bananaStoreIcon, new Rect2(safe.End.X - 238.0f * uiScale, safe.Position.Y + 130.0f * uiScale, bW, bH), false);
+        }
+
         StoreItem[] items = StoreCatalog.GetItems(_storeTab);
         bool hasMultiple = items.Length > 1;
         float arrowW = 28.0f * storeScale;
@@ -3364,7 +3591,7 @@ public partial class Main : Node2D
 
         bool unlocked = item.Kind == StoreItemKind.Costume && _session.IsCostumeUnlocked(item.Id);
         bool equipped = item.Kind == StoreItemKind.Costume && _session.IsCostumeEquipped(item.Id);
-        StoreAction action = StoreCatalog.ResolveAction(item, _session.TotalCoins, unlocked, equipped);
+        StoreAction action = StoreCatalog.ResolveAction(item, _session.TotalCoins, _session.TotalBananasCollected, unlocked, equipped);
 
         string actionFrame = action switch
         {
@@ -3387,11 +3614,24 @@ public partial class Main : Node2D
 
         if (item.Price > 0 && !unlocked)
         {
-            Texture2D coinSm = _assetMgr.GetTexture("coin_sm.png", StoreCatalog.StoreSheet);
-            if (coinSm != null)
+            if (item.Kind == StoreItemKind.CoinPack)
             {
-                float smSz = 18.0f * storeScale;
-                canvas.DrawTextureRect(coinSm, new Rect2(panelX + 24.0f * storeScale, panelY + panelH - 39.0f * storeScale, smSz, smSz), false);
+                Texture2D bananaPriceIcon = _assetMgr.GetTexture("banana_streak_icon.png", "menus/ui_sprite_sheet.kss");
+                if (bananaPriceIcon != null)
+                {
+                    float smW = 16.0f * storeScale;
+                    float smH = 22.0f * storeScale;
+                    canvas.DrawTextureRect(bananaPriceIcon, new Rect2(panelX + 24.0f * storeScale, panelY + panelH - 40.0f * storeScale, smW, smH), false);
+                }
+            }
+            else
+            {
+                Texture2D coinSm = _assetMgr.GetTexture("coin_sm.png", StoreCatalog.StoreSheet);
+                if (coinSm != null)
+                {
+                    float smSz = 18.0f * storeScale;
+                    canvas.DrawTextureRect(coinSm, new Rect2(panelX + 24.0f * storeScale, panelY + panelH - 39.0f * storeScale, smSz, smSz), false);
+                }
             }
         }
     }
@@ -3414,6 +3654,7 @@ public partial class Main : Node2D
         int walletFontSz = Mathf.Max(16, Mathf.RoundToInt(36.0f * uiScale));
         canvas.DrawString(hvdMed, new Vector2(safe.End.X - 174.0f * uiScale, safe.Position.Y + 48.0f * uiScale), _cachedStoreCoinsStr, HorizontalAlignment.Left, -1.0f, walletFontSz, Colors.White);
         canvas.DrawString(hvdMed, new Vector2(safe.End.X - 174.0f * uiScale, safe.Position.Y + 108.0f * uiScale), _cachedStoreWingsStr, HorizontalAlignment.Left, -1.0f, walletFontSz, Colors.White);
+        canvas.DrawString(hvdMed, new Vector2(safe.End.X - 174.0f * uiScale, safe.Position.Y + 168.0f * uiScale), _session.TotalBananasCollected.ToString(), HorizontalAlignment.Left, -1.0f, walletFontSz, Colors.Gold);
 
         StoreItem[] items = StoreCatalog.GetItems(_storeTab);
         int wrappedIdx = StoreCatalog.WrapIndex(_storeTab, _storeItemIndex);
@@ -3449,7 +3690,9 @@ public partial class Main : Node2D
         int priceFontSz = Mathf.Max(14, Mathf.RoundToInt(14.0f * storeScale));
         if (item.Kind == StoreItemKind.CoinPack)
         {
-            canvas.DrawString(hvdMed, new Vector2(panelX + 24.0f * storeScale, panelY + panelH - 22.0f * storeScale), "FREE PACK", HorizontalAlignment.Left, -1.0f, priceFontSz, new Color(0.78f, 1.0f, 0.78f));
+            Color priceColor = _session.TotalBananasCollected >= item.Price ? Colors.Gold : new Color(1.0f, 0.55f, 0.45f);
+            string priceStr = $"{item.Price} BANANAS";
+            canvas.DrawString(hvdMed, new Vector2(panelX + 46.0f * storeScale, panelY + panelH - 22.0f * storeScale), priceStr, HorizontalAlignment.Left, -1.0f, priceFontSz, priceColor);
         }
         else if (unlocked)
         {
@@ -3487,10 +3730,10 @@ public partial class Main : Node2D
     private void ComputeOriginalSettingsLayout(float vpW, float vpH, float uiScale, Rect2 safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH)
     {
         panelScale = Mathf.Min(vpW / 1920.0f, vpH / 1080.0f) * 3.5f;
-        panelW = 300.0f * panelScale;
-        panelH = 216.0f * panelScale;
+        panelW = 310.0f * panelScale;
+        panelH = 248.0f * panelScale;
         panelX = (vpW - panelW) * 0.5f;
-        panelY = Mathf.Max(safe.Position.Y + 24.0f * uiScale, (vpH - panelH) * 0.5f - 8.0f * uiScale);
+        panelY = Mathf.Max(safe.Position.Y + 20.0f * uiScale, (vpH - panelH) * 0.5f - 10.0f * uiScale);
     }
 
     private void DrawOriginalSettingsSprites(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe)
@@ -3506,9 +3749,9 @@ public partial class Main : Node2D
         }
 
         float centerX = panelX + panelW * 0.5f;
-        float iconSz = 56.0f * panelScale;
+        float iconSz = 50.0f * panelScale;
         float iconGap = 24.0f * panelScale;
-        float rowY = panelY + 56.0f * panelScale;
+        float rowY = panelY + 46.0f * panelScale;
 
         _origSettingsHelpRect = new Rect2(centerX - iconSz * 1.5f - iconGap, rowY, iconSz, iconSz);
         _origSettingsSoundRect = new Rect2(centerX - iconSz * 0.5f, rowY, iconSz, iconSz);
@@ -3540,13 +3783,14 @@ public partial class Main : Node2D
             canvas.DrawTextureRect(infoSpr, r, false, creditsActive ? new Color(1.12f, 1.12f, 1.12f) : Colors.White);
         }
 
-        float gfxW = 196.0f * panelScale;
-        float gfxH = 28.0f * panelScale;
-        _origSettingsGraphicsRect = new Rect2(centerX - gfxW * 0.5f, panelY + 146.0f * panelScale, gfxW, gfxH);
+        float btnW = 210.0f * panelScale;
+        float btnH = 26.0f * panelScale;
+        _origSettingsControlsRect = new Rect2(centerX - btnW * 0.5f, panelY + 125.0f * panelScale, btnW, btnH);
+        _origSettingsGraphicsRect = new Rect2(centerX - btnW * 0.5f, panelY + 158.0f * panelScale, btnW, btnH);
 
-        float backSz = 38.0f * panelScale;
+        float backSz = 36.0f * panelScale;
         _origSettingsBackRect = new Rect2(panelX + 14.0f * panelScale, panelY + panelH - backSz - 12.0f * panelScale, backSz, backSz);
-        bool backActive = _origSettingsBackRect.HasPoint(_mousePos) || _origSettingsSelectedIndex == 4;
+        bool backActive = _origSettingsBackRect.HasPoint(_mousePos) || _origSettingsSelectedIndex == 5;
         Texture2D backSpr = _assetMgr.GetTexture("back_btn.png", "menus/ui_sprite_sheet.kss");
         if (backSpr != null)
         {
@@ -3563,33 +3807,140 @@ public partial class Main : Node2D
         int titleSz = Mathf.Max(18, Mathf.RoundToInt(18.0f * panelScale));
         string title = "SETTINGS";
         Vector2 tSz = hvdBig.GetStringSize(title, HorizontalAlignment.Left, -1.0f, titleSz);
-        DrawShadowedString(canvas, hvdBig, new Vector2(centerX - tSz.X * 0.5f, panelY + 38.0f * panelScale), title, titleSz, Colors.White, new Vector2(2.5f, 2.5f) * uiScale);
+        DrawShadowedString(canvas, hvdBig, new Vector2(centerX - tSz.X * 0.5f, panelY + 34.0f * panelScale), title, titleSz, Colors.White, new Vector2(2.5f, 2.5f) * uiScale);
 
-        int iconLblSz = Mathf.Max(12, Mathf.RoundToInt(10.0f * panelScale));
+        int iconLblSz = Mathf.Max(11, Mathf.RoundToInt(9.5f * panelScale));
         string soundLbl = _inputConfig.SoundMuted ? "SOUND: OFF" : "SOUND: ON";
 
         Vector2 hSz = hvdBig.GetStringSize("HELP", HorizontalAlignment.Left, -1.0f, iconLblSz);
-        DrawShadowedString(canvas, hvdBig, new Vector2(_origSettingsHelpRect.Position.X + (_origSettingsHelpRect.Size.X - hSz.X) * 0.5f, _origSettingsHelpRect.End.Y + 14.0f * panelScale), "HELP", iconLblSz, _origSettingsSelectedIndex == 0 ? new Color(1.15f, 1.15f, 0.85f) : Colors.White, new Vector2(1.5f, 1.5f) * uiScale);
+        DrawShadowedString(canvas, hvdBig, new Vector2(_origSettingsHelpRect.Position.X + (_origSettingsHelpRect.Size.X - hSz.X) * 0.5f, _origSettingsHelpRect.End.Y + 13.0f * panelScale), "HELP", iconLblSz, _origSettingsSelectedIndex == 0 ? new Color(1.15f, 1.15f, 0.85f) : Colors.White, new Vector2(1.5f, 1.5f) * uiScale);
 
         Vector2 sSz = hvdBig.GetStringSize(soundLbl, HorizontalAlignment.Left, -1.0f, iconLblSz);
-        DrawShadowedString(canvas, hvdBig, new Vector2(_origSettingsSoundRect.Position.X + (_origSettingsSoundRect.Size.X - sSz.X) * 0.5f, _origSettingsSoundRect.End.Y + 14.0f * panelScale), soundLbl, iconLblSz, _origSettingsSelectedIndex == 1 ? new Color(1.15f, 1.15f, 0.85f) : Colors.White, new Vector2(1.5f, 1.5f) * uiScale);
+        DrawShadowedString(canvas, hvdBig, new Vector2(_origSettingsSoundRect.Position.X + (_origSettingsSoundRect.Size.X - sSz.X) * 0.5f, _origSettingsSoundRect.End.Y + 13.0f * panelScale), soundLbl, iconLblSz, _origSettingsSelectedIndex == 1 ? new Color(1.15f, 1.15f, 0.85f) : Colors.White, new Vector2(1.5f, 1.5f) * uiScale);
 
         Vector2 cSz = hvdBig.GetStringSize("CREDITS", HorizontalAlignment.Left, -1.0f, iconLblSz);
-        DrawShadowedString(canvas, hvdBig, new Vector2(_origSettingsCreditsRect.Position.X + (_origSettingsCreditsRect.Size.X - cSz.X) * 0.5f, _origSettingsCreditsRect.End.Y + 14.0f * panelScale), "CREDITS", iconLblSz, _origSettingsSelectedIndex == 2 ? new Color(1.15f, 1.15f, 0.85f) : Colors.White, new Vector2(1.5f, 1.5f) * uiScale);
+        DrawShadowedString(canvas, hvdBig, new Vector2(_origSettingsCreditsRect.Position.X + (_origSettingsCreditsRect.Size.X - cSz.X) * 0.5f, _origSettingsCreditsRect.End.Y + 13.0f * panelScale), "CREDITS", iconLblSz, _origSettingsSelectedIndex == 2 ? new Color(1.15f, 1.15f, 0.85f) : Colors.White, new Vector2(1.5f, 1.5f) * uiScale);
 
-        bool gfxActive = _origSettingsGraphicsRect.HasPoint(_mousePos) || _origSettingsSelectedIndex == 3;
+        bool ctrlActive = _origSettingsControlsRect.HasPoint(_mousePos) || _origSettingsSelectedIndex == 3;
+        Color ctrlFill = ctrlActive ? new Color(0.52f, 0.28f, 0.06f, 0.96f) : new Color(0.40f, 0.21f, 0.05f, 0.94f);
+        Color ctrlBorder = ctrlActive ? Colors.Yellow : Colors.Gold;
+        Color ctrlTextCol = ctrlActive ? new Color(1.15f, 1.15f, 0.88f) : Colors.White;
+        int btnFontSz = Mathf.Max(13, Mathf.RoundToInt(11.0f * panelScale));
+        DrawCartoonButton(canvas, _origSettingsControlsRect, "CONTROLS & KEYBINDS", ctrlActive, hvdBig, btnFontSz, uiScale, ctrlFill, ctrlBorder, ctrlTextCol);
+
+        bool gfxActive = _origSettingsGraphicsRect.HasPoint(_mousePos) || _origSettingsSelectedIndex == 4;
         Color gfxFill = gfxActive ? new Color(0.52f, 0.28f, 0.06f, 0.96f) : new Color(0.40f, 0.21f, 0.05f, 0.94f);
         Color gfxBorder = gfxActive ? Colors.Yellow : Colors.Gold;
         Color gfxTextCol = gfxActive ? new Color(1.15f, 1.15f, 0.88f) : Colors.White;
-        int gfxFontSz = Mathf.Max(14, Mathf.RoundToInt(11.5f * panelScale));
-        DrawCartoonButton(canvas, _origSettingsGraphicsRect, "GRAPHICS & HARDWARE", gfxActive, hvdBig, gfxFontSz, uiScale, gfxFill, gfxBorder, gfxTextCol);
+        DrawCartoonButton(canvas, _origSettingsGraphicsRect, "GRAPHICS & HARDWARE", gfxActive, hvdBig, btnFontSz, uiScale, gfxFill, gfxBorder, gfxTextCol);
 
         int baseHintSz = Mathf.Max(14, Mathf.RoundToInt(22.0f * uiScale));
-        string hint = "[H] Help   |   [M] Sound   |   [C] Credits   |   [G] Graphics & Hardware   |   [ESC] Back";
+        string hint = "[H] Help   |   [M] Sound   |   [C] Credits   |   [K] Controls   |   [G] Graphics   |   [ESC] Back";
         int hintSz = FitFontSize(hvdBig, hint, baseHintSz, safe.Size.X - 24.0f * uiScale, 12);
         Vector2 hintVec = hvdBig.GetStringSize(hint, HorizontalAlignment.Left, -1.0f, hintSz);
-        float footerY = Mathf.Min(safe.End.Y - 12.0f * uiScale, panelY + panelH + 40.0f * uiScale);
+        float footerY = Mathf.Min(safe.End.Y - 12.0f * uiScale, panelY + panelH + 34.0f * uiScale);
         DrawShadowedString(canvas, hvdBig, new Vector2(centerX - hintVec.X * 0.5f, footerY), hint, hintSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.72f);
+    }
+
+    private void DrawControlsSprites(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe)
+    {
+        canvas.DrawRect(new Rect2(0.0f, 0.0f, vpW, vpH), new Color(0.0f, 0.0f, 0.0f, 0.68f));
+
+        ComputeOriginalSettingsLayout(vpW, vpH, uiScale, safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH);
+
+        Texture2D bgSpr = _assetMgr.GetTexture("store_background.png", StoreCatalog.StoreSheet);
+        if (bgSpr != null)
+        {
+            canvas.DrawTextureRect(bgSpr, new Rect2(panelX, panelY, panelW, panelH), false);
+        }
+
+        float backSz = 36.0f * panelScale;
+        _controlsBackBtnRect = new Rect2(panelX + 14.0f * panelScale, panelY + panelH - backSz - 12.0f * panelScale, backSz, backSz);
+        bool backActive = _controlsBackBtnRect.HasPoint(_mousePos) || (_rebindingActionIndex == -1 && _controlsSelectedIndex == 7);
+        Texture2D backSpr = _assetMgr.GetTexture("back_btn.png", "menus/ui_sprite_sheet.kss");
+        if (backSpr != null)
+        {
+            Rect2 r = backActive ? new Rect2(_controlsBackBtnRect.Position - new Vector2(2.0f, 2.0f) * uiScale, _controlsBackBtnRect.Size + new Vector2(4.0f, 4.0f) * uiScale) : _controlsBackBtnRect;
+            canvas.DrawTextureRect(backSpr, r, false, backActive ? new Color(1.12f, 1.12f, 1.12f) : Colors.White);
+        }
+    }
+
+    private void DrawControlsText(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe, Font hvdBig, Font hvdSmall, Font tektonFont)
+    {
+        ComputeOriginalSettingsLayout(vpW, vpH, uiScale, safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH);
+        float centerX = panelX + panelW * 0.5f;
+
+        int titleSz = Mathf.Max(18, Mathf.RoundToInt(17.0f * panelScale));
+        string title = "CONTROLS & KEYBINDS";
+        Vector2 tSz = hvdBig.GetStringSize(title, HorizontalAlignment.Left, -1.0f, titleSz);
+        DrawShadowedString(canvas, hvdBig, new Vector2(centerX - tSz.X * 0.5f, panelY + 28.0f * panelScale), title, titleSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale);
+
+        float rowStartY = panelY + 44.0f * panelScale;
+        float rowStep = 22.5f * panelScale;
+        float rowH = 20.0f * panelScale;
+        float rowX = panelX + 16.0f * panelScale;
+        float rowW = panelW - 32.0f * panelScale;
+
+        float keyBtnW = 100.0f * panelScale;
+        float keyBtnH = 19.0f * panelScale;
+        float keyBtnX = rowX + rowW - keyBtnW;
+
+        int labelFontSz = Mathf.Max(12, Mathf.RoundToInt(10.5f * panelScale));
+        int btnFontSz = Mathf.Max(11, Mathf.RoundToInt(9.5f * panelScale));
+
+        for (int i = 0; i < ControlsActions.Length; i++)
+        {
+            float ry = rowStartY + i * rowStep;
+            Rect2 rowRect = new Rect2(rowX, ry, rowW, rowH);
+            Rect2 btnRect = new Rect2(keyBtnX, ry + (rowH - keyBtnH) * 0.5f, keyBtnW, keyBtnH);
+            _controlsRowRects[i] = rowRect;
+            _controlsKeyBtnRects[i] = btnRect;
+
+            bool isRebinding = _rebindingActionIndex == i;
+            bool isHovered = rowRect.HasPoint(_mousePos);
+            bool isSelected = _rebindingActionIndex == -1 && _controlsSelectedIndex == i;
+            bool highlight = isRebinding || isHovered || isSelected;
+
+            if (highlight)
+            {
+                Color highlightFill = isRebinding
+                    ? new Color(0.70f, 0.30f, 0.05f, 0.40f)
+                    : new Color(0.55f, 0.30f, 0.06f, 0.28f);
+                canvas.DrawRect(rowRect, highlightFill, true);
+                canvas.DrawRect(rowRect, isRebinding ? Colors.Yellow : Colors.Gold, false, 1.2f * uiScale);
+            }
+
+            string actionName = _inputConfig.GetActionName(ControlsActions[i]);
+            Color labelCol = isRebinding ? Colors.Yellow : (highlight ? Colors.White : Colors.Gold);
+            float labelY = ry + (rowH + 7.0f * panelScale) * 0.5f;
+            DrawShadowedString(canvas, hvdSmall, new Vector2(rowX + 8.0f * panelScale, labelY), actionName, labelFontSz, labelCol, new Vector2(1.5f, 1.5f) * uiScale, 0.6f);
+
+            string keyText = isRebinding ? "> PRESS KEY <" : $"[ {_inputConfig.GetKeyName(ControlsActions[i])} ]";
+            Color btnFill = isRebinding
+                ? new Color(0.68f, 0.24f, 0.05f, 0.98f)
+                : (highlight ? new Color(0.52f, 0.28f, 0.06f, 0.96f) : new Color(0.38f, 0.20f, 0.05f, 0.92f));
+            Color btnBorder = isRebinding ? Colors.Yellow : (highlight ? Colors.Yellow : Colors.Gold);
+            Color btnTextCol = isRebinding ? Colors.Yellow : (highlight ? new Color(1.15f, 1.15f, 0.88f) : Colors.White);
+
+            DrawCartoonButton(canvas, btnRect, keyText, highlight, hvdBig, btnFontSz, uiScale, btnFill, btnBorder, btnTextCol);
+        }
+
+        float rBtnW = 144.0f * panelScale;
+        float rBtnH = 24.0f * panelScale;
+        float rBtnY = panelY + 188.0f * panelScale;
+        _controlsResetBtnRect = new Rect2(centerX - rBtnW * 0.5f + 16.0f * panelScale, rBtnY, rBtnW, rBtnH);
+
+        bool resetActive = _controlsResetBtnRect.HasPoint(_mousePos) || (_rebindingActionIndex == -1 && _controlsSelectedIndex == 6);
+        Color resetFill = resetActive ? new Color(0.50f, 0.22f, 0.06f, 0.96f) : new Color(0.38f, 0.18f, 0.05f, 0.94f);
+        DrawCartoonButton(canvas, _controlsResetBtnRect, "RESET DEFAULTS", resetActive, hvdBig, btnFontSz, uiScale, resetFill, resetActive ? Colors.Yellow : Colors.Gold, Colors.White);
+
+        string hint = _rebindingActionIndex >= 0
+            ? "PRESS ANY KEY TO ASSIGN   |   [ESC] CANCEL"
+            : "[CLICK / ENTER] Rebind   |   [UP/DOWN] Select   |   [R] Reset   |   [ESC] Back";
+        int hintSz = Mathf.Max(13, Mathf.RoundToInt(20.0f * uiScale));
+        Vector2 hintVec = hvdBig.GetStringSize(hint, HorizontalAlignment.Left, -1.0f, hintSz);
+        float footerY = Mathf.Min(safe.End.Y - 12.0f * uiScale, panelY + panelH + 34.0f * uiScale);
+        DrawShadowedString(canvas, hvdBig, new Vector2(centerX - hintVec.X * 0.5f, footerY), hint, hintSz, _rebindingActionIndex >= 0 ? Colors.Yellow : Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.72f);
     }
 
     private void DrawHelpSprites(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe)

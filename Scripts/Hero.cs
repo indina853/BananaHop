@@ -87,6 +87,15 @@ public sealed class Hero
     public float PrevMonkeyCrashY { get; private set; }
     public float PrevMonkeyCrashRot { get; private set; }
 
+    public float PigScaleX { get; private set; } = 1.0f;
+    public float PigScaleY { get; private set; } = 1.0f;
+    public float PrevPigScaleX { get; private set; } = 1.0f;
+    public float PrevPigScaleY { get; private set; } = 1.0f;
+    public float MonkeyScaleX { get; private set; } = 1.0f;
+    public float MonkeyScaleY { get; private set; } = 1.0f;
+    public float PrevMonkeyScaleX { get; private set; } = 1.0f;
+    public float PrevMonkeyScaleY { get; private set; } = 1.0f;
+
     public bool IsInvincible { get; private set; }
     public float InvincibleTimer { get; private set; }
     public List<Particle> FlameParticles { get; } = new List<Particle>(64);
@@ -390,6 +399,15 @@ public sealed class Hero
         PrevMonkeyCrashY = 42.0f;
         PrevMonkeyCrashRot = 0.0f;
 
+        PigScaleX = 1.0f;
+        PigScaleY = 1.0f;
+        PrevPigScaleX = 1.0f;
+        PrevPigScaleY = 1.0f;
+        MonkeyScaleX = 1.0f;
+        MonkeyScaleY = 1.0f;
+        PrevMonkeyScaleX = 1.0f;
+        PrevMonkeyScaleY = 1.0f;
+
         IsInvincible = false;
         InvincibleTimer = 0.0f;
         for (int i = 0; i < FlameParticles.Count; i++)
@@ -422,6 +440,8 @@ public sealed class Hero
         PigGrounded = false;
         PigIsJumping = true;
         PigVy = 620.0f;
+        PigScaleX = 0.85f;
+        PigScaleY = 1.18f;
         _pigJumpBufferTimer = 0.0f;
         _assetMgr.PlaySound("pig_boing.wav");
     }
@@ -459,6 +479,8 @@ public sealed class Hero
         MonkeyIsJumping = true;
         MonkeyBouncing = false;
         MonkeyVy = 560.0f;
+        MonkeyScaleX = 0.86f;
+        MonkeyScaleY = 1.16f;
         _monkeyJumpBufferTimer = 0.0f;
         _assetMgr.PlaySound("monkey_boing.wav");
     }
@@ -561,6 +583,10 @@ public sealed class Hero
         PrevMonkeyCrashX = MonkeyCrashX;
         PrevMonkeyCrashY = MonkeyCrashY;
         PrevMonkeyCrashRot = MonkeyCrashRot;
+        PrevPigScaleX = PigScaleX;
+        PrevPigScaleY = PigScaleY;
+        PrevMonkeyScaleX = MonkeyScaleX;
+        PrevMonkeyScaleY = MonkeyScaleY;
     }
 
     public void Update(float dt, QualityProfile quality = null)
@@ -673,16 +699,24 @@ public sealed class Hero
             PigCoyoteTimer = Mathf.Max(0.0f, PigCoyoteTimer - dt);
         }
 
+        PigScaleX = Mathf.MoveToward(PigScaleX, 1.0f, 2.5f * dt);
+        PigScaleY = Mathf.MoveToward(PigScaleY, 1.0f, 2.5f * dt);
+        MonkeyScaleX = Mathf.MoveToward(MonkeyScaleX, 1.0f, 2.5f * dt);
+        MonkeyScaleY = Mathf.MoveToward(MonkeyScaleY, 1.0f, 2.5f * dt);
+
         if (!PigGrounded)
         {
             PigAltitude += PigVy * dt;
-            PigVy -= 1100.0f * dt;
+            float pigGravity = Mathf.Abs(PigVy) < 80.0f ? 680.0f : (PigVy < 0.0f ? 1320.0f : 1100.0f);
+            PigVy -= pigGravity * dt;
             if (PigAltitude <= 0.0f)
             {
                 PigAltitude = 0.0f;
                 PigVy = 0.0f;
                 PigGrounded = true;
                 PigIsJumping = false;
+                PigScaleX = 1.25f;
+                PigScaleY = 0.78f;
             }
         }
         else
@@ -693,7 +727,8 @@ public sealed class Hero
         if (!MonkeyGrounded)
         {
             MonkeyAltitude += MonkeyVy * dt;
-            MonkeyVy -= 1050.0f * dt;
+            float monkeyGravity = Mathf.Abs(MonkeyVy) < 70.0f ? 640.0f : (MonkeyVy < 0.0f ? 1260.0f : 1050.0f);
+            MonkeyVy -= monkeyGravity * dt;
             if (MonkeyAltitude <= 0.0f)
             {
                 MonkeyAltitude = 0.0f;
@@ -703,6 +738,8 @@ public sealed class Hero
                 MonkeyBouncing = true;
                 BounceFrameIdx = 0;
                 BounceTimer = 0.0f;
+                MonkeyScaleX = 1.24f;
+                MonkeyScaleY = 0.80f;
             }
         }
         else
@@ -821,6 +858,24 @@ public sealed class Hero
         return GetMonkeyCollider();
     }
 
+    public Rect2 GetPickupCollectorCollider()
+    {
+        float feetY = GroundY - PigAltitude;
+        float topY = feetY - 42.0f - MonkeyAltitude - 26.0f;
+        float bottomY = feetY + 4.0f;
+        float h = Mathf.Max(36.0f, bottomY - topY);
+        return new Rect2(BaseX - 38.0f, topY, 68.0f, h);
+    }
+
+    public Rect2 GetPrevPickupCollectorCollider()
+    {
+        float feetY = GroundY - PrevPigAltitude;
+        float topY = feetY - 42.0f - PrevMonkeyAltitude - 26.0f;
+        float bottomY = feetY + 4.0f;
+        float h = Mathf.Max(36.0f, bottomY - topY);
+        return new Rect2(BaseX - 38.0f, topY, 68.0f, h);
+    }
+
     public void Draw(CanvasItem canvas, float interpAlpha = 1.0f)
     {
         float t = Mathf.Clamp(interpAlpha, 0.0f, 1.0f);
@@ -876,16 +931,21 @@ public sealed class Hero
                 pCostumeFrame = GetPigRunCostumeFrame(Season, AnimFrame);
             }
 
+            float pScaleX = Mathf.Lerp(PrevPigScaleX, PigScaleX, t);
+            float pScaleY = Mathf.Lerp(PrevPigScaleY, PigScaleY, t);
             SpriteFrameData pSpr = _assetMgr.GetFrame(pFrame, "pig_frames.kss");
             if (pSpr?.Texture != null)
             {
-                Vector2 pPos = new Vector2(BaseX - pSpr.DrawSize.X * 0.5f, feetY - pSpr.DrawSize.Y);
-                canvas.DrawTextureRect(pSpr.Texture, new Rect2(pPos, pSpr.DrawSize), false);
+                Transform2D pXform = new Transform2D(0.0f, new Vector2(pScaleX, pScaleY), 0.0f, new Vector2(BaseX, feetY));
+                canvas.DrawSetTransformMatrix(pXform);
+                Vector2 localPos = new Vector2(-pSpr.DrawSize.X * 0.5f, -pSpr.DrawSize.Y);
+                canvas.DrawTextureRect(pSpr.Texture, new Rect2(localPos, pSpr.DrawSize), false);
                 if (pCostumeFrame != null)
                 {
                     SpriteFrameData pCostume = _assetMgr.GetFrame(pCostumeFrame, SeasonalResolver.GetSeasonalPigSheet(Season));
-                    DrawCostumeOverlay(canvas, pPos, pSpr.DrawSize, pCostume);
+                    DrawCostumeOverlay(canvas, localPos, pSpr.DrawSize, pCostume);
                 }
+                canvas.DrawSetTransformMatrix(Transform2D.Identity);
             }
 
             string mFrame;
@@ -912,16 +972,21 @@ public sealed class Hero
                 mCostumeFrame = GetMonkeyRideCostumeFrame(Season, AnimFrame);
             }
 
+            float mScaleX = Mathf.Lerp(PrevMonkeyScaleX, MonkeyScaleX, t);
+            float mScaleY = Mathf.Lerp(PrevMonkeyScaleY, MonkeyScaleY, t);
             SpriteFrameData mSpr = _assetMgr.GetFrame(mFrame, "monkey_frames_iphone.kss");
             if (mSpr?.Texture != null)
             {
-                Vector2 mPos = new Vector2(monkeyBaseX - mSpr.DrawSize.X * 0.5f, monkeyBaseY - mSpr.DrawSize.Y);
-                canvas.DrawTextureRect(mSpr.Texture, new Rect2(mPos, mSpr.DrawSize), false);
+                Transform2D mXform = new Transform2D(0.0f, new Vector2(mScaleX, mScaleY), 0.0f, new Vector2(monkeyBaseX, monkeyBaseY));
+                canvas.DrawSetTransformMatrix(mXform);
+                Vector2 localPos = new Vector2(-mSpr.DrawSize.X * 0.5f, -mSpr.DrawSize.Y);
+                canvas.DrawTextureRect(mSpr.Texture, new Rect2(localPos, mSpr.DrawSize), false);
                 if (mCostumeFrame != null)
                 {
                     SpriteFrameData mCostume = _assetMgr.GetFrame(mCostumeFrame, SeasonalResolver.GetSeasonalHeroSheet(Season));
-                    DrawCostumeOverlay(canvas, mPos, mSpr.DrawSize, mCostume);
+                    DrawCostumeOverlay(canvas, localPos, mSpr.DrawSize, mCostume);
                 }
+                canvas.DrawSetTransformMatrix(Transform2D.Identity);
             }
         }
         else

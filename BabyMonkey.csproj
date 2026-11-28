@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
-    <DefaultItemExcludes>$(DefaultItemExcludes);dump/**;tools/**;extracted/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);dump/**;tools/**;extracted/**;baby/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">

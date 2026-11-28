@@ -117,6 +117,7 @@ public class LevelManager
     private readonly Dictionary<string, List<LevelItem>> _areasData = new Dictionary<string, List<LevelItem>>();
     private readonly ObjectPool<LevelItem> _itemPool = new ObjectPool<LevelItem>(128);
     private readonly ObjectPool<DebrisFragment> _fragmentPool = new ObjectPool<DebrisFragment>(64);
+    private int _pacingCounter;
 
     public float GroundY { get; set; } = 240.0f;
 
@@ -625,6 +626,7 @@ public class LevelManager
         NextSpawnX = 0.0f;
         DifficultyLevel = 0;
         ElapsedTime = 0.0f;
+        _pacingCounter = 0;
 
         SpawnSafeStartArea();
         SpawnSafeStartArea();
@@ -724,10 +726,24 @@ public class LevelManager
         return group[subIdx];
     }
 
+    public void SetSeed(ulong seed)
+    {
+        _rng.Seed = seed;
+    }
+
     public void SpawnNextArea()
     {
         List<string> candidates = GetCandidateAreas();
-        string chosen = candidates.Count > 0 ? candidates[_rng.RandiRange(0, candidates.Count - 1)] : "areas/bushArea.kfab";
+        string chosen;
+        _pacingCounter++;
+        if (_pacingCounter % 4 == 0 && _areasData.ContainsKey("areas/lowArea.kfab"))
+        {
+            chosen = "areas/lowArea.kfab";
+        }
+        else
+        {
+            chosen = candidates.Count > 0 ? candidates[_rng.RandiRange(0, candidates.Count - 1)] : "areas/bushArea.kfab";
+        }
 
         if (!_areasData.TryGetValue(chosen, out List<LevelItem> items))
         {
@@ -982,15 +998,17 @@ public class LevelManager
         switch (item.PickupType)
         {
             case PickupKind.Pepper:
-                triggerSize = 32.0f;
+                triggerSize = 44.0f;
                 break;
             case PickupKind.RipeBanana:
-                triggerSize = 28.0f;
+                triggerSize = 44.0f;
                 break;
             case PickupKind.Banana:
+                triggerSize = 42.0f;
+                break;
             case PickupKind.Coin:
             default:
-                triggerSize = 26.0f;
+                triggerSize = 38.0f;
                 break;
         }
 

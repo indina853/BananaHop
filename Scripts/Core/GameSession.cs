@@ -30,6 +30,10 @@ public sealed class GameSession
     public int RecordStreak { get; private set; }
     public int WingsCount { get; private set; }
     public int RevivesUsedThisRun { get; private set; }
+    public int BananasCollected { get; private set; }
+    public int RipeBananasCollected { get; private set; }
+    public int TotalBananasCollected { get; private set; }
+    public int BananaRewardCoins { get; private set; }
     public float ComboTimer { get; private set; }
     public string EquippedCostumeId { get; private set; } = StoreCatalog.DefaultCostumeId;
     public IReadOnlyCollection<string> UnlockedCostumes => _unlockedCostumes;
@@ -43,13 +47,15 @@ public sealed class GameSession
         int wingsCount = 0,
         int recordStreak = 0,
         IEnumerable<string> unlockedCostumes = null,
-        string equippedCostumeId = null)
+        string equippedCostumeId = null,
+        int totalBananas = 0)
     {
         HighScore = Math.Max(0, highScore);
         PreviousHighScore = HighScore;
         TotalCoins = Math.Max(0, totalCoins);
         WingsCount = Math.Max(0, wingsCount);
         RecordStreak = Math.Max(0, recordStreak);
+        TotalBananasCollected = Math.Max(0, totalBananas);
 
         _unlockedCostumes.Clear();
         _unlockedCostumes.Add(StoreCatalog.DefaultCostumeId);
@@ -144,6 +150,19 @@ public sealed class GameSession
         return true;
     }
 
+    public bool TryExchangeBananasForCoins(int bananaCost, int coinReward)
+    {
+        if (bananaCost < 0 || TotalBananasCollected < bananaCost || coinReward <= 0)
+        {
+            return false;
+        }
+
+        TotalBananasCollected -= bananaCost;
+        TotalCoins += coinReward;
+        NotifyChanged();
+        return true;
+    }
+
     public bool TryEquipCostume(string costumeId)
     {
         if (string.IsNullOrEmpty(costumeId) ||
@@ -186,6 +205,23 @@ public sealed class GameSession
         NotifyChanged();
     }
 
+    public void CollectBanana(bool isRipe)
+    {
+        if (isRipe)
+        {
+            RipeBananasCollected++;
+            BananasCollected++;
+            TotalBananasCollected++;
+            AddCoin(2);
+        }
+        else
+        {
+            BananasCollected++;
+            TotalBananasCollected++;
+            AddCoin(1);
+        }
+    }
+
     public void ResetRun()
     {
         PreviousHighScore = HighScore;
@@ -194,6 +230,9 @@ public sealed class GameSession
         BonusScore = 0;
         Score = 0;
         Coins = 0;
+        BananasCollected = 0;
+        RipeBananasCollected = 0;
+        BananaRewardCoins = 0;
         Streak = 0;
         LongestStreak = 0;
         RevivesUsedThisRun = 0;

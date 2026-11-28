@@ -151,45 +151,45 @@ public static class StoreCatalog
             StoreTab.Coins,
             StoreItemKind.CoinPack,
             "1,500 MONKEY BUCKS",
-            "Claim 1,500 Monkey Bucks for costumes and wings!",
-            0,
+            "Exchange 250 Bananas for 1,500 Monkey Bucks!",
+            250,
             1500,
             "1_monkey_bucks_store_image.png",
             StoreSheet,
-            "free_mb_store_btn.png"),
+            "buy_btn.png"),
         new StoreItem(
             "coins_6750",
             StoreTab.Coins,
             StoreItemKind.CoinPack,
             "6,750 MONKEY BUCKS",
-            "Claim 6,750 Monkey Bucks for costumes and wings!",
-            0,
+            "Exchange 900 Bananas for 6,750 Monkey Bucks!",
+            900,
             6750,
             "2_monkey_bucks_store_image.png",
             StoreSheet,
-            "free_mb_store_btn.png"),
+            "buy_btn.png"),
         new StoreItem(
             "coins_20000",
             StoreTab.Coins,
             StoreItemKind.CoinPack,
             "20,000 MONKEY BUCKS",
-            "Claim 20,000 Monkey Bucks for costumes and wings!",
-            0,
+            "Exchange 2,400 Bananas for 20,000 Monkey Bucks!",
+            2400,
             20000,
             "3_monkey_bucks_store_image.png",
             StoreSheet,
-            "free_mb_store_btn.png"),
+            "buy_btn.png"),
         new StoreItem(
             "coins_50000",
             StoreTab.Coins,
             StoreItemKind.CoinPack,
             "50,000 MONKEY BUCKS",
-            "Claim 50,000 Monkey Bucks for costumes and wings!",
-            0,
+            "Exchange 5,000 Bananas for 50,000 Monkey Bucks!",
+            5000,
             50000,
             "5_monkey_bucks_store_image.png",
             StoreSheet,
-            "free_mb_store_btn.png")
+            "buy_btn.png")
     };
 
     public static StoreItem[] GetItems(StoreTab tab)
@@ -280,7 +280,7 @@ public static class StoreCatalog
         return null;
     }
 
-    public static StoreAction ResolveAction(StoreItem item, int totalCoins, bool isUnlocked, bool isEquipped)
+    public static StoreAction ResolveAction(StoreItem item, int totalCoins, int totalBananas, bool isUnlocked, bool isEquipped)
     {
         if (item == null)
         {
@@ -289,7 +289,7 @@ public static class StoreCatalog
 
         if (item.Kind == StoreItemKind.CoinPack)
         {
-            return StoreAction.Buy;
+            return totalBananas >= item.Price ? StoreAction.Buy : StoreAction.InsufficientFunds;
         }
 
         if (item.Kind == StoreItemKind.Costume)
@@ -303,5 +303,10 @@ public static class StoreCatalog
         }
 
         return totalCoins >= item.Price ? StoreAction.Buy : StoreAction.InsufficientFunds;
+    }
+
+    public static StoreAction ResolveAction(StoreItem item, int totalCoins, bool isUnlocked, bool isEquipped)
+    {
+        return ResolveAction(item, totalCoins, 0, isUnlocked, isEquipped);
     }
 }
