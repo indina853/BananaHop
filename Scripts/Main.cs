@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Godot;
 
@@ -36,6 +37,21 @@ public partial class Main : Node2D
     private const float BaseGroundOffsetFromBottom = 80.0f;
     private const float BaseGroundY = 240.0f;
     private const float MouseHideDelay = 1.8f;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll", EntryPoint = "ClipCursor")]
+    private static extern bool ClipCursorRect(ref NativeRect lpRect);
+
+    [DllImport("user32.dll", EntryPoint = "ClipCursor")]
+    private static extern bool ClipCursorRelease(IntPtr lpRect);
 
     private readonly DeterministicClock _clock = new DeterministicClock();
     private readonly Telemetry _telemetry = new Telemetry();
@@ -340,6 +356,21 @@ public partial class Main : Node2D
             _isExiting = true;
             SaveGameData();
             _assetMgr?.StopAllAudio();
+            if (OperatingSystem.IsWindows())
+            {
+                try { ClipCursorRelease(IntPtr.Zero); } catch { }
+            }
+        }
+        else if (what == NotificationApplicationFocusOut || what == NotificationWMWindowFocusOut)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                try { ClipCursorRelease(IntPtr.Zero); } catch { }
+            }
+        }
+        else if (what == NotificationApplicationFocusIn || what == NotificationWMWindowFocusIn)
+        {
+            SetMouseState(_state != GameState.Playing || _mouseInactiveTimer < MouseHideDelay);
         }
     }
 
@@ -354,6 +385,10 @@ public partial class Main : Node2D
         SaveGameData();
         _inputConfig.Save();
         _assetMgr?.StopAllAudio();
+        if (OperatingSystem.IsWindows())
+        {
+            try { ClipCursorRelease(IntPtr.Zero); } catch { }
+        }
         GetTree()?.Quit();
     }
 
@@ -656,6 +691,37 @@ public partial class Main : Node2D
                 Input.MouseMode = target;
             }
         }
+
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                if (shouldConfine)
+                {
+                    int screen = DisplayServer.WindowGetCurrentScreen();
+                    Vector2I screenPos = DisplayServer.ScreenGetPosition(screen);
+                    Vector2I screenSize = DisplayServer.ScreenGetSize(screen);
+                    if (screenSize.X > 0 && screenSize.Y > 0)
+                    {
+                        NativeRect clip = new NativeRect
+                        {
+                            Left = screenPos.X,
+                            Top = screenPos.Y,
+                            Right = screenPos.X + screenSize.X,
+                            Bottom = screenPos.Y + screenSize.Y
+                        };
+                        ClipCursorRect(ref clip);
+                    }
+                }
+                else
+                {
+                    ClipCursorRelease(IntPtr.Zero);
+                }
+            }
+            catch
+            {
+            }
+        }
     }
 
     private void SetStoreFeedback(string text, Color color, float duration = 2.0f)
@@ -861,19 +927,26 @@ public partial class Main : Node2D
         DisplayServer.WindowSetVsyncMode(_inputConfig.VSyncEnabled ? DisplayServer.VSyncMode.Enabled : DisplayServer.VSyncMode.Disabled);
 
         int screen = DisplayServer.WindowGetCurrentScreen();
+        Vector2I screenPos = DisplayServer.ScreenGetPosition(screen);
+        Vector2I screenSize = DisplayServer.ScreenGetSize(screen);
+
         if (_inputConfig.DisplayMode == DisplayModeOption.Fullscreen)
         {
-            DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, false);
+            DisplayServer.WindowSetCurrentScreen(screen);
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
-            DisplayServer.WindowSetSize(new Vector2I(_inputConfig.ResolutionWidth, _inputConfig.ResolutionHeight));
+            DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, true);
+            if (screenSize.X > 0 && screenSize.Y > 0)
+            {
+                DisplayServer.WindowSetPosition(screenPos);
+                DisplayServer.WindowSetSize(screenSize);
+            }
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.ExclusiveFullscreen);
         }
         else if (_inputConfig.DisplayMode == DisplayModeOption.Borderless)
         {
+            DisplayServer.WindowSetCurrentScreen(screen);
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
             DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, true);
-            Vector2I screenPos = DisplayServer.ScreenGetPosition(screen);
-            Vector2I screenSize = DisplayServer.ScreenGetSize(screen);
             if (screenSize.X > 0 && screenSize.Y > 0)
             {
                 DisplayServer.WindowSetPosition(screenPos);
@@ -882,6 +955,7 @@ public partial class Main : Node2D
         }
         else
         {
+            DisplayServer.WindowSetCurrentScreen(screen);
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
             DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, false);
             ApplyWindowedResolution(_inputConfig.ResolutionWidth, _inputConfig.ResolutionHeight, screen);
