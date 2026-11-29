@@ -4768,7 +4768,7 @@ public partial class Main : Node2D
     private void ComputeLeaderboardLayout(float vpW, float vpH, float uiScale, Rect2 safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH)
     {
         panelScale = Mathf.Min(vpW / 1920.0f, vpH / 1080.0f) * 3.4f;
-        panelW = 340.0f * panelScale;
+        panelW = 390.0f * panelScale;
         panelH = 254.0f * panelScale;
         panelX = (vpW - panelW) * 0.5f;
         panelY = Mathf.Max(safe.Position.Y + 12.0f * uiScale, (vpH - panelH) * 0.5f);
@@ -4786,8 +4786,8 @@ public partial class Main : Node2D
             canvas.DrawTextureRect(bgSpr, new Rect2(panelX, panelY, panelW, panelH), false);
         }
 
-        float backSz = 30.0f * panelScale;
-        _leaderboardBackBtnRect = new Rect2(panelX + 16.0f * panelScale, panelY + panelH - backSz - 10.0f * panelScale, backSz, backSz);
+        float backSz = 28.0f * panelScale;
+        _leaderboardBackBtnRect = new Rect2(panelX + 16.0f * panelScale, panelY + panelH - backSz - 8.0f * panelScale, backSz, backSz);
         bool backActive = _leaderboardBackBtnRect.HasPoint(_mousePos);
         Texture2D backSpr = _assetMgr.GetTexture("back_btn.png", "menus/ui_sprite_sheet.kss");
         if (backSpr != null)
@@ -4796,14 +4796,14 @@ public partial class Main : Node2D
             canvas.DrawTextureRect(backSpr, r, false, backActive ? new Color(1.12f, 1.12f, 1.12f) : Colors.White);
         }
 
-        float fltW = 90.0f * panelScale;
-        float fltH = 20.0f * panelScale;
-        _leaderboardFilterBtnRect = new Rect2(panelX + panelW - fltW - 16.0f * panelScale, panelY + 16.0f * panelScale, fltW, fltH);
+        float fltW = 94.0f * panelScale;
+        float fltH = 21.0f * panelScale;
+        _leaderboardFilterBtnRect = new Rect2(panelX + panelW - fltW - 14.0f * panelScale, panelY + 14.0f * panelScale, fltW, fltH);
 
-        float arrowSz = 20.0f * panelScale;
+        float arrowSz = 18.0f * panelScale;
         float arrowX = panelX + panelW - arrowSz - 14.0f * panelScale;
-        _leaderboardUpBtnRect = new Rect2(arrowX, panelY + 80.0f * panelScale, arrowSz, arrowSz);
-        _leaderboardDownBtnRect = new Rect2(arrowX, panelY + 154.0f * panelScale, arrowSz, arrowSz);
+        _leaderboardUpBtnRect = new Rect2(arrowX, panelY + 54.0f * panelScale, arrowSz, arrowSz);
+        _leaderboardDownBtnRect = new Rect2(arrowX, panelY + 160.0f * panelScale, arrowSz, arrowSz);
     }
 
     private void DrawLeaderboardText(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe, Font hvdBig, Font hvdMed, Font hvdSmall, Font tektonFont)
@@ -4811,19 +4811,33 @@ public partial class Main : Node2D
         ComputeLeaderboardLayout(vpW, vpH, uiScale, safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH);
         float centerX = panelX + panelW * 0.5f;
 
-        int titleSz = Mathf.Max(17, Mathf.RoundToInt(17.0f * panelScale));
         string title = "GLOBAL LEADERBOARD";
-        Vector2 tSz = hvdBig.GetStringSize(title, HorizontalAlignment.Left, -1.0f, titleSz);
-        DrawShadowedString(canvas, hvdBig, new Vector2(centerX - tSz.X * 0.5f - 24.0f * panelScale, panelY + 28.0f * panelScale), title, titleSz, Colors.Gold, new Vector2(2.2f, 2.2f) * uiScale);
+        float maxTitleW = panelW - _leaderboardFilterBtnRect.Size.X - 44.0f * panelScale;
+        int baseTitleSz = Mathf.Max(15, Mathf.RoundToInt(15.5f * panelScale));
+        int titleSz = FitFontSize(hvdBig, title, baseTitleSz, maxTitleW, 12);
+        DrawShadowedString(canvas, hvdBig, new Vector2(panelX + 18.0f * panelScale, panelY + 30.0f * panelScale), title, titleSz, Colors.Gold, new Vector2(2.2f, 2.2f) * uiScale);
 
         bool fltHov = _leaderboardFilterBtnRect.HasPoint(_mousePos);
-        string fltLabel = _leaderboardFriendsOnly ? "FRIENDS" : "ALL PLAYERS";
+        string fltLabel = _leaderboardFriendsOnly ? "FRIENDS ONLY" : "ALL PLAYERS";
         int fltFontSz = Mathf.Max(10, Mathf.RoundToInt(9.0f * panelScale));
         DrawCartoonButton(canvas, _leaderboardFilterBtnRect, fltLabel, fltHov, hvdMed, fltFontSz, uiScale, fltHov ? new Color(0.55f, 0.32f, 0.08f, 0.95f) : new Color(0.40f, 0.22f, 0.05f, 0.90f), fltHov ? Colors.Yellow : Colors.Gold, Colors.White);
 
         int totalEntries = _leaderboardMgr.GetEntryCount(_accountMgr.CurrentUser?.Id, _leaderboardFriendsOnly);
         bool canScrollUp = _leaderboardScrollOffset > 0;
         bool canScrollDown = _leaderboardScrollOffset < Math.Max(0, totalEntries - 6);
+
+        float arrowX = _leaderboardUpBtnRect.Position.X;
+        float arrowSz = _leaderboardUpBtnRect.Size.X;
+        float trackX = arrowX + (arrowSz - 4.0f * panelScale) * 0.5f;
+        float trackY = panelY + 74.0f * panelScale;
+        float trackH = 84.0f * panelScale;
+        canvas.DrawRect(new Rect2(trackX, trackY, 4.0f * panelScale, trackH), new Color(0.12f, 0.07f, 0.03f, 0.70f), true);
+
+        int maxOffset = Math.Max(0, totalEntries - 6);
+        float thumbH = maxOffset > 0 ? Math.Max(14.0f * panelScale, trackH * (6.0f / totalEntries)) : trackH;
+        float thumbProg = maxOffset > 0 ? (float)_leaderboardScrollOffset / maxOffset : 0.0f;
+        float thumbY = trackY + thumbProg * (trackH - thumbH);
+        canvas.DrawRect(new Rect2(trackX - 1.0f * panelScale, thumbY, 6.0f * panelScale, thumbH), canScrollUp || canScrollDown ? Colors.Gold : Colors.Gray, true);
 
         bool upHov = _leaderboardUpBtnRect.HasPoint(_mousePos);
         DrawCartoonButton(canvas, _leaderboardUpBtnRect, "^", upHov && canScrollUp, hvdBig, Mathf.Max(10, Mathf.RoundToInt(10.0f * panelScale)), uiScale, canScrollUp ? (upHov ? new Color(0.55f, 0.35f, 0.1f, 0.95f) : new Color(0.40f, 0.22f, 0.05f, 0.9f)) : new Color(0.2f, 0.2f, 0.2f, 0.6f), canScrollUp ? Colors.Gold : Colors.Gray, canScrollUp ? Colors.White : Colors.DimGray);
@@ -4833,11 +4847,11 @@ public partial class Main : Node2D
 
         int headSz = Mathf.Max(11, Mathf.RoundToInt(9.5f * panelScale));
         float headY = panelY + 50.0f * panelScale;
-        DrawShadowedString(canvas, tektonFont, new Vector2(panelX + 22.0f * panelScale, headY), "RANK", headSz, Colors.Gold, new Vector2(1.5f, 1.5f) * uiScale);
-        DrawShadowedString(canvas, tektonFont, new Vector2(panelX + 66.0f * panelScale, headY), "RIDER", headSz, Colors.Gold, new Vector2(1.5f, 1.5f) * uiScale);
-        DrawShadowedString(canvas, tektonFont, new Vector2(panelX + 172.0f * panelScale, headY), "SCORE", headSz, Colors.Gold, new Vector2(1.5f, 1.5f) * uiScale);
-        DrawShadowedString(canvas, tektonFont, new Vector2(panelX + 236.0f * panelScale, headY), "BANANAS", headSz, Colors.Gold, new Vector2(1.5f, 1.5f) * uiScale);
-        DrawShadowedString(canvas, tektonFont, new Vector2(panelX + 288.0f * panelScale, headY), "SUIT", headSz, Colors.Gold, new Vector2(1.5f, 1.5f) * uiScale);
+        DrawShadowedString(canvas, tektonFont, new Vector2(panelX + 20.0f * panelScale, headY), "RANK", headSz, Colors.Gold, new Vector2(1.5f, 1.5f) * uiScale);
+        DrawShadowedString(canvas, tektonFont, new Vector2(panelX + 58.0f * panelScale, headY), "RIDER", headSz, Colors.Gold, new Vector2(1.5f, 1.5f) * uiScale);
+        DrawShadowedString(canvas, tektonFont, new Vector2(panelX + 164.0f * panelScale, headY), "SCORE", headSz, Colors.Gold, new Vector2(1.5f, 1.5f) * uiScale);
+        DrawShadowedString(canvas, tektonFont, new Vector2(panelX + 226.0f * panelScale, headY), "BANANAS", headSz, Colors.Gold, new Vector2(1.5f, 1.5f) * uiScale);
+        DrawShadowedString(canvas, tektonFont, new Vector2(panelX + 282.0f * panelScale, headY), "SUIT", headSz, Colors.Gold, new Vector2(1.5f, 1.5f) * uiScale);
 
         List<GlobalLeaderboardEntry> list = _leaderboardMgr.GetDisplayEntriesPaged(_accountMgr.CurrentUser?.Id, _leaderboardFriendsOnly, _leaderboardScrollOffset, 6);
         int rowSz = Mathf.Max(11, Mathf.RoundToInt(9.0f * panelScale));
@@ -4851,7 +4865,7 @@ public partial class Main : Node2D
 
             if (entry.IsCurrentPlayer)
             {
-                Rect2 rowBox = new Rect2(panelX + 16.0f * panelScale, ry - 13.0f * panelScale, panelW - 54.0f * panelScale, 17.0f * panelScale);
+                Rect2 rowBox = new Rect2(panelX + 16.0f * panelScale, ry - 13.0f * panelScale, 334.0f * panelScale, 17.0f * panelScale);
                 canvas.DrawRect(rowBox, new Color(1.0f, 0.85f, 0.2f, 0.22f), true);
                 canvas.DrawRect(rowBox, new Color(1.0f, 0.9f, 0.3f, 0.75f), false, 1.5f * uiScale);
             }
@@ -4866,14 +4880,14 @@ public partial class Main : Node2D
 
             Color textCol = entry.IsCurrentPlayer ? Colors.Yellow : Colors.White;
             string friendStar = entry.IsFriend ? "* " : "";
-            DrawShadowedString(canvas, hvdMed, new Vector2(panelX + 22.0f * panelScale, ry), $"#{entry.Rank}", rowSz, rankCol, new Vector2(1.2f, 1.2f) * uiScale);
-            DrawShadowedString(canvas, hvdMed, new Vector2(panelX + 66.0f * panelScale, ry), friendStar + entry.PlayerName, rowSz, textCol, new Vector2(1.2f, 1.2f) * uiScale);
-            DrawShadowedString(canvas, hvdMed, new Vector2(panelX + 172.0f * panelScale, ry), entry.Score.ToString("N0"), rowSz, textCol, new Vector2(1.2f, 1.2f) * uiScale);
-            DrawShadowedString(canvas, hvdMed, new Vector2(panelX + 236.0f * panelScale, ry), entry.Bananas.ToString("N0"), rowSz, textCol, new Vector2(1.2f, 1.2f) * uiScale);
-            DrawShadowedString(canvas, hvdMed, new Vector2(panelX + 288.0f * panelScale, ry), entry.Costume.ToUpperInvariant(), rowSz, textCol, new Vector2(1.2f, 1.2f) * uiScale);
+            DrawShadowedString(canvas, hvdMed, new Vector2(panelX + 20.0f * panelScale, ry), $"#{entry.Rank}", rowSz, rankCol, new Vector2(1.2f, 1.2f) * uiScale);
+            DrawShadowedString(canvas, hvdMed, new Vector2(panelX + 58.0f * panelScale, ry), friendStar + entry.PlayerName, rowSz, textCol, new Vector2(1.2f, 1.2f) * uiScale);
+            DrawShadowedString(canvas, hvdMed, new Vector2(panelX + 164.0f * panelScale, ry), entry.Score.ToString("N0"), rowSz, textCol, new Vector2(1.2f, 1.2f) * uiScale);
+            DrawShadowedString(canvas, hvdMed, new Vector2(panelX + 226.0f * panelScale, ry), entry.Bananas.ToString("N0"), rowSz, textCol, new Vector2(1.2f, 1.2f) * uiScale);
+            DrawShadowedString(canvas, hvdMed, new Vector2(panelX + 282.0f * panelScale, ry), entry.Costume.ToUpperInvariant(), rowSz, textCol, new Vector2(1.2f, 1.2f) * uiScale);
         }
 
-        Rect2 riderBox = new Rect2(panelX + 16.0f * panelScale, panelY + 192.0f * panelScale, panelW - 32.0f * panelScale, 20.0f * panelScale);
+        Rect2 riderBox = new Rect2(panelX + 16.0f * panelScale, panelY + 190.0f * panelScale, panelW - 32.0f * panelScale, 20.0f * panelScale);
         canvas.DrawRect(riderBox, new Color(0.18f, 0.10f, 0.04f, 0.92f), true);
         canvas.DrawRect(riderBox, Colors.Gold, false, 1.5f * uiScale);
 
@@ -4889,8 +4903,8 @@ public partial class Main : Node2D
         int fromNum = totalEntries > 0 ? _leaderboardScrollOffset + 1 : 0;
         int toNum = Math.Min(_leaderboardScrollOffset + 6, totalEntries);
         string hint = $"[ESC] Back   |   [UP/DOWN/WHEEL] Scroll ({fromNum}-{toNum}/{totalEntries})   |   [TAB] Filter";
-        float hintX = panelX + 54.0f * panelScale;
-        DrawShadowedString(canvas, tektonFont, new Vector2(hintX, panelY + panelH - 13.0f * panelScale), hint, hintSz, Colors.White, new Vector2(1.5f, 1.5f) * uiScale, 0.70f);
+        float hintX = panelX + 52.0f * panelScale;
+        DrawShadowedString(canvas, tektonFont, new Vector2(hintX, panelY + panelH - 12.0f * panelScale), hint, hintSz, Colors.White, new Vector2(1.5f, 1.5f) * uiScale, 0.70f);
     }
 
     private void ComputeAccountLayout(float vpW, float vpH, float uiScale, Rect2 safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH)
