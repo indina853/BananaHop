@@ -1,3 +1,4 @@
 # Renders the "Sponsor" button in the repository header.
-# Supported keys are defined by GitHub; buy_me_a_coffee takes the username only.
-buy_me_a_coffee: indina853
+# "custom" is the universally supported key. The platform-specific
+# buy_me_a_coffee key did not render on this repository.
+custom: ["https://buymeacoffee.com/indina853"]
