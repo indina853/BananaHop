@@ -197,16 +197,16 @@ from version control either way.
 
 | Module | External refs | Status |
 |---|---|---|
-| `Scripts/Entities/Fsm.cs` | 0 | Documented in `docs/ARCHITECTURE.md`; never instantiated, so zero runtime cost |
-| `Scripts/Entities/BehaviorTree.cs` | 0 | Documented in `docs/ARCHITECTURE.md`; never instantiated, so zero runtime cost |
+| `Scripts/Entities/Fsm.cs` | 0 | Never instantiated, so zero runtime cost |
+| `Scripts/Entities/BehaviorTree.cs` | 0 | Never instantiated, so zero runtime cost |
 | `Scripts/Content/AssetCatalog.cs` | 0 | Superseded by `AssetManager`; zero runtime cost |
 | `Scripts/Tools/AssetAuditor.cs` | 0 | Offline asset-audit CLI |
 | `Scripts/Tools/AssetPipelineRunner.cs` | 0 | Offline remaster CLI (`ModernizeTextures`/`ModernizeAudio`) |
 
 These are developer scaffolding, not game code. They compile into the assembly
 but are never executed, so they cost nothing at runtime. Removing them would
-create documentation drift (`ARCHITECTURE.md`, `README.md` §8) without a runtime
-benefit. Flagged for a follow-up decision.
+create documentation drift (`README.md`) without a runtime benefit. Flagged for a
+follow-up decision.
 
 ---
 
@@ -439,7 +439,7 @@ Verification (`git check-ignore`, read-only):
 | `tools/rea/README.md` | yes |
 | `export_presets.cfg` | yes |
 | `save_data.json` | yes |
-| `Scripts/Main.cs`, `assets/menus/ui_sprite_sheet.kss`, `Main.tscn`, `project.godot`, `README.md`, `docs/ARCHITECTURE.md`, `app_icon.png` | no |
+| `Scripts/Main.cs`, `assets/menus/ui_sprite_sheet.kss`, `Main.tscn`, `project.godot`, `README.md`, `app_icon.png` | no |
 
 Deliberate omissions, with rationale:
 

@@ -22,7 +22,7 @@ Preservation, not remastering.
 
 1. **Faithful behaviour.** Physics, timing, scoring, combo tiers, missions and seasonal themes follow the original rules — including the fixed simulation tick the original depended on.
 2. **Original content untouched.** The art, audio and level data are the shipped originals, not recreations. Nothing is redrawn or re-recorded.
-3. **Honest documentation.** Where the reconstruction had to guess, the repository says so — see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/AUDIT_REPORT.md`](docs/AUDIT_REPORT.md).
+3. **Honest documentation.** Where the reconstruction had to guess, the repository says so — see [`docs/AUDIT_REPORT.md`](docs/AUDIT_REPORT.md).
 4. **Runs forever.** A single portable executable with the runtime and assets embedded, so the game does not depend on a store, a service or a specific machine being online.
 
 ---
