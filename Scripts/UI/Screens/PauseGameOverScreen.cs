@@ -15,6 +15,7 @@ public sealed class PauseGameOverScreen : IUiScreen
 
     private Rect2 _resumeBtnRect;
     private Rect2 _restartPauseBtnRect;
+    private Rect2 _settingsPauseBtnRect;
     private Rect2 _quitPauseBtnRect;
 
     private Rect2 _replayBtnRect;
@@ -55,7 +56,13 @@ public sealed class PauseGameOverScreen : IUiScreen
     {
         if (_mode == PauseGameOverMode.Paused)
         {
-            if (input.JustPressed(VirtualAction.Cancel) || input.JustPressed(VirtualAction.Pause))
+            if (input.JustPressed(VirtualAction.Start))
+            {
+                context.OpenSettings?.Invoke();
+                return;
+            }
+
+            if (input.JustPressed(VirtualAction.Pause))
             {
                 context.ResumeGame?.Invoke();
                 return;
@@ -63,11 +70,11 @@ public sealed class PauseGameOverScreen : IUiScreen
 
             if (input.JustPressed(VirtualAction.NavigateUp))
             {
-                _pauseMenuIndex = (_pauseMenuIndex + 2) % 3;
+                _pauseMenuIndex = (_pauseMenuIndex + 3) % 4;
             }
             else if (input.JustPressed(VirtualAction.NavigateDown))
             {
-                _pauseMenuIndex = (_pauseMenuIndex + 1) % 3;
+                _pauseMenuIndex = (_pauseMenuIndex + 1) % 4;
             }
             else if (input.JustPressed(VirtualAction.Confirm))
             {
@@ -85,6 +92,10 @@ public sealed class PauseGameOverScreen : IUiScreen
                 {
                     context.StartGame?.Invoke();
                 }
+                else if (_settingsPauseBtnRect.HasPoint(m))
+                {
+                    context.OpenSettings?.Invoke();
+                }
                 else if (_quitPauseBtnRect.HasPoint(m))
                 {
                     context.OpenMenu?.Invoke();
@@ -93,6 +104,12 @@ public sealed class PauseGameOverScreen : IUiScreen
         }
         else
         {
+            if (input.JustPressed(VirtualAction.Start))
+            {
+                context.OpenSettings?.Invoke();
+                return;
+            }
+
             if (input.JustPressed(VirtualAction.Confirm))
             {
                 context.StartGame?.Invoke();
@@ -141,6 +158,9 @@ public sealed class PauseGameOverScreen : IUiScreen
                 context.StartGame?.Invoke();
                 break;
             case 2:
+                context.OpenSettings?.Invoke();
+                break;
+            case 3:
                 context.OpenMenu?.Invoke();
                 break;
         }
@@ -251,26 +271,41 @@ public sealed class PauseGameOverScreen : IUiScreen
             float cy = vpH * 0.5f;
 
             int titleSz = Mathf.Max(24, Mathf.RoundToInt(88.0f * uiScale));
-            string pTitle = "PAUSED";
+            string pTitle = GlyphDictionary.GetTitle("PAUSED");
             Vector2 pSz = hvdBig.GetStringSize(pTitle, HorizontalAlignment.Left, -1.0f, titleSz);
             canvas.DrawString(hvdBig, new Vector2(cx - pSz.X * 0.5f, cy - 170.0f * uiScale), pTitle, HorizontalAlignment.Left, -1.0f, titleSz, Colors.Gold);
 
             float btnW = 380.0f * uiScale;
             float btnH = 84.0f * uiScale;
             float gap = 28.0f * uiScale;
-            float startY = cy - 90.0f * uiScale;
+            float startY = cy - 130.0f * uiScale;
 
             _resumeBtnRect = new Rect2(cx - btnW * 0.5f, startY, btnW, btnH);
             _restartPauseBtnRect = new Rect2(cx - btnW * 0.5f, startY + btnH + gap, btnW, btnH);
-            _quitPauseBtnRect = new Rect2(cx - btnW * 0.5f, startY + (btnH + gap) * 2.0f, btnW, btnH);
+            _settingsPauseBtnRect = new Rect2(cx - btnW * 0.5f, startY + (btnH + gap) * 2.0f, btnW, btnH);
+            _quitPauseBtnRect = new Rect2(cx - btnW * 0.5f, startY + (btnH + gap) * 3.0f, btnW, btnH);
 
             int btnFontSz = Mathf.Max(18, Mathf.RoundToInt(42.0f * uiScale));
             bool resumeHov = _resumeBtnRect.HasPoint(context.PointerPosition) || _pauseMenuIndex == 0;
             bool restartHov = _restartPauseBtnRect.HasPoint(context.PointerPosition) || _pauseMenuIndex == 1;
-            bool quitHov = _quitPauseBtnRect.HasPoint(context.PointerPosition) || _pauseMenuIndex == 2;
-            UiDrawingUtils.DrawPauseButton(canvas, _resumeBtnRect, "RESUME", resumeHov, hvdMed, btnFontSz, uiScale);
-            UiDrawingUtils.DrawPauseButton(canvas, _restartPauseBtnRect, "RESTART", restartHov, hvdMed, btnFontSz, uiScale);
-            UiDrawingUtils.DrawPauseButton(canvas, _quitPauseBtnRect, "MAIN MENU", quitHov, hvdMed, btnFontSz, uiScale);
+            bool settingsHov = _settingsPauseBtnRect.HasPoint(context.PointerPosition) || _pauseMenuIndex == 2;
+            bool quitHov = _quitPauseBtnRect.HasPoint(context.PointerPosition) || _pauseMenuIndex == 3;
+
+            string resumeLbl = GlyphDictionary.GetActionInstruction("RESUME", context.ActiveDevice, context.Config);
+            string restartLbl = GlyphDictionary.GetActionInstruction("RESTART", context.ActiveDevice, context.Config);
+            string settingsLbl = GlyphDictionary.GetActionInstruction("SETTINGS", context.ActiveDevice, context.Config);
+            string quitLbl = GlyphDictionary.GetActionInstruction("MAIN_MENU", context.ActiveDevice, context.Config);
+
+            UiDrawingUtils.DrawPauseButton(canvas, _resumeBtnRect, resumeLbl, resumeHov, hvdMed, btnFontSz, uiScale);
+            UiDrawingUtils.DrawPauseButton(canvas, _restartPauseBtnRect, restartLbl, restartHov, hvdMed, btnFontSz, uiScale);
+            UiDrawingUtils.DrawPauseButton(canvas, _settingsPauseBtnRect, settingsLbl, settingsHov, hvdMed, btnFontSz, uiScale);
+            UiDrawingUtils.DrawPauseButton(canvas, _quitPauseBtnRect, quitLbl, quitHov, hvdMed, btnFontSz, uiScale);
+
+            string pausedHint = GlyphDictionary.GetPausedPrompt(context.ActiveDevice, context.Config);
+            int pHintFontSz = Mathf.Max(12, Mathf.RoundToInt(20.0f * uiScale));
+            Vector2 phSz = tektonFont.GetStringSize(pausedHint, HorizontalAlignment.Left, -1.0f, pHintFontSz);
+            float phY = safe.End.Y - 18.0f * uiScale;
+            UiDrawingUtils.DrawShadowedString(canvas, tektonFont, new Vector2(cx - phSz.X * 0.5f, phY), pausedHint, pHintFontSz, Colors.White, new Vector2(1.5f, 1.5f) * uiScale, 0.75f);
         }
         else
         {
@@ -319,8 +354,7 @@ public sealed class PauseGameOverScreen : IUiScreen
             int walletStatSz = Mathf.Max(14, Mathf.RoundToInt(30.0f * uiScale));
             canvas.DrawString(hvdMed, new Vector2(safe.Position.X + 56.0f * uiScale, safe.Position.Y + 38.0f * uiScale), _cachedGoWalletStr, HorizontalAlignment.Left, -1.0f, walletStatSz, Colors.White);
 
-            string wingsKeyHint = context.Session.WingsCount > 0 ? "[E] Use Wings" : "[E] Buy Wings (50)";
-            string footerHint = $"[SPACE] Replay   |   [M] Main Menu   |   {wingsKeyHint}";
+            string footerHint = GlyphDictionary.GetGameOverPrompt(context.ActiveDevice, context.Config, context.Session.WingsCount, context.Session.TotalCoins, context.Session.HighScore);
 
             int footerFontSz = Mathf.Max(14, Mathf.RoundToInt(24.0f * uiScale));
             float footerY = Mathf.Min(safe.End.Y - 10.0f * uiScale, boardY + 322.0f * boardScale);

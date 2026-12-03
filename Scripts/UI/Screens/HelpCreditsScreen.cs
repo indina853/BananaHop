@@ -51,7 +51,7 @@ public sealed class HelpCreditsScreen : IUiScreen
     {
         if (_mode == HelpCreditsMode.Help)
         {
-            if (input.JustPressed(VirtualAction.Cancel) || input.JustPressed(VirtualAction.Confirm))
+            if (input.JustPressed(VirtualAction.Cancel) || input.JustPressed(VirtualAction.Confirm) || input.JustPressed(VirtualAction.OpenSettings))
             {
                 context.OpenSettings?.Invoke();
                 return;
@@ -93,7 +93,7 @@ public sealed class HelpCreditsScreen : IUiScreen
         }
         else
         {
-            if (input.JustPressed(VirtualAction.Cancel) || input.JustPressed(VirtualAction.Confirm))
+            if (input.JustPressed(VirtualAction.Cancel) || input.JustPressed(VirtualAction.Confirm) || input.JustPressed(VirtualAction.OpenSettings))
             {
                 context.OpenSettings?.Invoke();
                 return;
@@ -215,12 +215,13 @@ public sealed class HelpCreditsScreen : IUiScreen
         if (_mode == HelpCreditsMode.Help)
         {
             int pageFontSz = Mathf.Max(14, Mathf.RoundToInt(13.0f * panelScale));
-            string pageTxt = $"HELP ({_helpPageIndex + 1} / {HelpPageFrames.Length})";
+            string helpTitle = GlyphDictionary.GetTitle("HELP");
+            string pageTxt = $"{helpTitle} ({_helpPageIndex + 1} / {HelpPageFrames.Length})";
             Vector2 pSz = hvdBig.GetStringSize(pageTxt, HorizontalAlignment.Left, -1.0f, pageFontSz);
             UiDrawingUtils.DrawShadowedString(canvas, hvdBig, new Vector2(centerX - pSz.X * 0.5f, panelY + 14.0f * panelScale), pageTxt, pageFontSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale);
 
             int baseHintSz = Mathf.Max(14, Mathf.RoundToInt(22.0f * uiScale));
-            string hint = "[LEFT/RIGHT] Page   |   [T] Toggle Tutorial   |   [ESC] Back";
+            string hint = GlyphDictionary.GetHelpPrompt(context.ActiveDevice, context.Config);
             int hintSz = UiDrawingUtils.FitFontSize(hvdBig, hint, baseHintSz, safe.Size.X - 24.0f * uiScale, 12);
             Vector2 hSz = hvdBig.GetStringSize(hint, HorizontalAlignment.Left, -1.0f, hintSz);
             UiDrawingUtils.DrawShadowedString(canvas, hvdBig, new Vector2(centerX - hSz.X * 0.5f, safe.End.Y - 12.0f * uiScale), hint, hintSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.72f);
@@ -229,7 +230,7 @@ public sealed class HelpCreditsScreen : IUiScreen
         {
             float cx = vpW * 0.5f;
             int baseHintSz = Mathf.Max(14, Mathf.RoundToInt(22.0f * uiScale));
-            string hint = "[ESC] / [SPACE] Back to Settings";
+            string hint = GlyphDictionary.GetCreditsPrompt(context.ActiveDevice, context.Config);
             int hintSz = UiDrawingUtils.FitFontSize(hvdBig, hint, baseHintSz, safe.Size.X - 24.0f * uiScale, 12);
             Vector2 hSz = hvdBig.GetStringSize(hint, HorizontalAlignment.Left, -1.0f, hintSz);
             UiDrawingUtils.DrawShadowedString(canvas, hvdBig, new Vector2(cx - hSz.X * 0.5f, safe.End.Y - 12.0f * uiScale), hint, hintSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.72f);

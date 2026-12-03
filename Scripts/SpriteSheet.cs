@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Text.RegularExpressions;
 using Godot;
+using FileAccess = Godot.FileAccess;
 
 namespace BabyMonkey;
 
@@ -28,15 +29,12 @@ public partial class SpriteSheet
 
     public SpriteSheet(string plistPath, string imagePath)
     {
-        string globalPlist = ProjectSettings.GlobalizePath(plistPath);
-        string globalImage = ProjectSettings.GlobalizePath(imagePath);
-
-        if (!File.Exists(globalPlist))
+        if (!FileAccess.FileExists(plistPath))
         {
             return;
         }
 
-        object plistObj = PlistParser.Parse(globalPlist);
+        object plistObj = PlistParser.Parse(plistPath);
         if (plistObj is not Dictionary<string, object> root || !root.ContainsKey("frames"))
         {
             return;
@@ -59,19 +57,24 @@ public partial class SpriteSheet
         Image sheetImage = null;
         float sheetScaleX = 1.0f;
         float sheetScaleY = 1.0f;
-        if (File.Exists(globalImage))
+        if (ResourceLoader.Exists(imagePath))
         {
-            sheetImage = Image.LoadFromFile(globalImage);
-            if (sheetImage != null)
+            Texture2D sheetTexture = GD.Load<Texture2D>(imagePath);
+            Image loaded = sheetTexture?.GetImage();
+            if (loaded != null)
             {
-                if (sheetImage.GetFormat() != Image.Format.Rgba8)
+                sheetImage = loaded.Duplicate() as Image;
+                if (sheetImage != null)
                 {
-                    sheetImage.Convert(Image.Format.Rgba8);
-                }
-                if (metaSize.X > 0 && metaSize.Y > 0)
-                {
-                    sheetScaleX = (float)sheetImage.GetWidth() / metaSize.X;
-                    sheetScaleY = (float)sheetImage.GetHeight() / metaSize.Y;
+                    if (sheetImage.GetFormat() != Image.Format.Rgba8)
+                    {
+                        sheetImage.Convert(Image.Format.Rgba8);
+                    }
+                    if (metaSize.X > 0 && metaSize.Y > 0)
+                    {
+                        sheetScaleX = (float)sheetImage.GetWidth() / metaSize.X;
+                        sheetScaleY = (float)sheetImage.GetHeight() / metaSize.Y;
+                    }
                 }
             }
         }

@@ -27,6 +27,7 @@ public sealed class IntroSequence
     private const float TitleHoldDuration = 1.20f;
     private const float FadeOutDuration = 0.45f;
     private const float MovieStartupGrace = 0.20f;
+    private const float MovieRevealTimeout = 1.25f;
     private const float MovieAspect = 16.0f / 9.0f;
 
     private static readonly string[] NarrativeFrames =
@@ -70,7 +71,6 @@ public sealed class IntroSequence
 
     public IntroStage Stage => _stage;
     public bool IsFinished => _finished;
-    public bool UsesMovie => _moviePlayer != null;
 
     private static float NarrativeDuration => NarrativeFrames.Length * NarrativeFrameTime;
 
@@ -118,7 +118,9 @@ public sealed class IntroSequence
             Name = "IdentMoviePlayer",
             Stream = stream,
             Expand = true,
-            Position = Vector2.Zero
+            Position = Vector2.Zero,
+            Size = new Vector2(1280.0f, 720.0f),
+            Visible = false
         };
         _moviePlayer.Finished += OnMovieFinished;
         host.AddChild(_moviePlayer);
@@ -154,6 +156,8 @@ public sealed class IntroSequence
         {
             if (_moviePlayer != null)
             {
+                RevealMoviePlayerWhenReady();
+
                 if (_movieFinished || (_stageTime > MovieStartupGrace && !_moviePlayer.IsPlaying()))
                 {
                     Complete();
@@ -177,6 +181,24 @@ public sealed class IntroSequence
         }
     }
 
+    /// <summary>
+    /// Keeps the cinematic player hidden while the Theora decoder warms up. Until it produces
+    /// its first frame the player paints an opaque white surface, which reads as a flash of
+    /// blank screen. The branded ident plate is drawn underneath during that window.
+    /// </summary>
+    private void RevealMoviePlayerWhenReady()
+    {
+        if (_moviePlayer.Visible)
+        {
+            return;
+        }
+
+        if (_stageTime > MovieRevealTimeout)
+        {
+            _moviePlayer.Visible = true;
+        }
+    }
+
     private void EnterNarrative()
     {
         _stage = IntroStage.Narrative;
@@ -191,27 +213,56 @@ public sealed class IntroSequence
             return;
         }
 
-        _moviePlayer?.Stop();
-
         Complete();
     }
 
     private void Complete()
     {
+        if (_finished)
+        {
+            return;
+        }
+
         _stage = IntroStage.Finished;
         _finished = true;
+        ReleaseMoviePlayer();
+    }
+
+    /// <summary>
+    /// Detaches the cinematic player once the intro is over. It is added as the last child of
+    /// the host node, so it is drawn above every canvas; leaving it in the tree after the
+    /// stream ends keeps an opaque black surface painted over the whole game.
+    /// </summary>
+    private void ReleaseMoviePlayer()
+    {
+        if (_moviePlayer == null)
+        {
+            return;
+        }
+
+        _moviePlayer.Finished -= OnMovieFinished;
+        _moviePlayer.Stop();
+        _moviePlayer.Visible = false;
+        _moviePlayer.QueueFree();
+        _moviePlayer = null;
     }
 
     public void Draw(CanvasItem canvas, float viewportWidth, float viewportHeight, float uiScale, string skipHint)
     {
         if (_moviePlayer != null)
         {
-            canvas.DrawRect(new Rect2(0.0f, 0.0f, viewportWidth, viewportHeight), new Color(0.05f, 0.03f, 0.02f, 1.0f));
             FitMoviePlayer(viewportWidth, viewportHeight);
-            return;
+
+            if (_moviePlayer.Visible)
+            {
+                canvas.DrawRect(new Rect2(0.0f, 0.0f, viewportWidth, viewportHeight), new Color(0.05f, 0.03f, 0.02f, 1.0f));
+                return;
+            }
         }
 
-        float alpha = ComputeAlpha();
+        float alpha = _moviePlayer != null
+            ? Mathf.Clamp(_stageTime / IdentFadeIn, 0.0f, 1.0f)
+            : ComputeAlpha();
         canvas.DrawRect(new Rect2(0.0f, 0.0f, viewportWidth, viewportHeight), new Color(0.12f, 0.08f, 0.05f, alpha));
 
         if (_stage == IntroStage.StudioIdent)

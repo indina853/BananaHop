@@ -26,13 +26,7 @@ public static class KSceneParser
 {
     public static KSceneData Parse(string filePath)
     {
-        string globalPath = ProjectSettings.GlobalizePath(filePath);
-        if (!File.Exists(globalPath))
-        {
-            return null;
-        }
-
-        object parsed = PlistParser.Parse(globalPath);
+        object parsed = PlistParser.Parse(filePath);
         if (parsed is not Dictionary<string, object> root)
         {
             return null;

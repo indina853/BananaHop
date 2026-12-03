@@ -1,12 +1,32 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
 config_version=5
 
 [application]
 
-config/name="Baby Monkey Riding Backwards"
+config/name="Baby Monkey (Going Backwards on a Pig)"
+config/description="Native PC restoration of Baby Monkey (Going Backwards on a Pig)."
+config/version="1.0.0"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="BabyMonkey"
 run/main_scene="res://Main.tscn"
 config/features=PackedStringArray("4.7", "C#", "GL Compatibility")
+boot_splash/bg_color=Color(0.12, 0.08, 0.05, 1)
+boot_splash/show_image=false
+boot_splash/stretch_mode=0
 config/icon="res://app_icon.png"
-run/max_fps=0
+
+[debug]
+
+settings/stdout/verbose_stdout=false
+settings/stdout/print_fps=false
+settings/stdout/print_gpu_profile=false
 
 [display]
 
@@ -14,25 +34,15 @@ window/size/viewport_width=1920
 window/size/viewport_height=1080
 window/size/window_width_override=1280
 window/size/window_height_override=720
-window/size/resizable=true
-window/size/mode=0
-window/dpi/allow_hidpi=true
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/stretch/scale_mode="fractional"
-window/vsync/vsync_mode=1
 
 [dotnet]
 
 project/assembly_name="BabyMonkey"
 
-[physics]
-
-common/physics_ticks_per_second=60
-common/max_physics_steps_per_frame=8
-
 [rendering]
 
+textures/canvas_textures/default_texture_filter=3
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
-textures/canvas_textures/default_texture_filter=3

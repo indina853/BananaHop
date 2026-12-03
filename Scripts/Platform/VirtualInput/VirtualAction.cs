@@ -15,5 +15,7 @@ public enum VirtualAction
     Cancel,
     TabPrevious,
     TabNext,
-    ActionAuxiliary
+    ActionAuxiliary,
+    OpenSettings,
+    Start
 }

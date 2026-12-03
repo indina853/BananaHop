@@ -50,7 +50,7 @@ public sealed class StoreScreen : IUiScreen
 
     public void HandleInput(VirtualInputManager input, UiContext context)
     {
-        if (input.JustPressed(VirtualAction.Cancel))
+        if (input.JustPressed(VirtualAction.Cancel) || input.JustPressed(VirtualAction.OpenSettings))
         {
             context.OpenMenu?.Invoke();
             return;
@@ -508,7 +508,7 @@ public sealed class StoreScreen : IUiScreen
 
         int footerFontSz = Mathf.Max(14, Mathf.RoundToInt(24.0f * uiScale));
         float footerY = safe.End.Y - 10.0f * uiScale;
-        string storeHint = "[LEFT/RIGHT] Browse   |   [UP/DOWN] Tab   |   [SPACE] Buy/Equip   |   [ESC] Back";
+        string storeHint = GlyphDictionary.GetStorePrompt(context.ActiveDevice, context.Config);
         Vector2 hSz = hvdBig.GetStringSize(storeHint, HorizontalAlignment.Left, -1.0f, footerFontSz);
         UiDrawingUtils.DrawShadowedString(canvas, hvdBig, new Vector2(centerX - hSz.X * 0.5f, footerY), storeHint, footerFontSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.72f);
     }

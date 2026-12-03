@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Xml.Linq;
 using Godot;
+using FileAccess = Godot.FileAccess;
 
 namespace BabyMonkey;
 
@@ -38,19 +39,18 @@ public static class KParticleParser
 {
     public static KParticleConfig Parse(string filePath)
     {
-        string globalPath = ProjectSettings.GlobalizePath(filePath);
-        if (!File.Exists(globalPath))
+        if (!FileAccess.FileExists(filePath))
         {
             return null;
         }
 
-        string ext = Path.GetExtension(globalPath).ToLowerInvariant();
+        string ext = Path.GetExtension(filePath).ToLowerInvariant();
         if (ext == ".pex")
         {
-            return ParsePex(globalPath);
+            return ParsePex(filePath);
         }
 
-        object parsed = PlistParser.Parse(globalPath);
+        object parsed = PlistParser.Parse(filePath);
         if (parsed is Dictionary<string, object> dict)
         {
             return ParsePlistDict(dict);
@@ -139,7 +139,7 @@ public static class KParticleParser
 
     private static KParticleConfig ParsePex(string filePath)
     {
-        string text = File.ReadAllText(filePath);
+        string text = FileAccess.GetFileAsString(filePath);
         XDocument doc = XDocument.Parse(text);
         XElement root = doc.Root;
         if (root == null)

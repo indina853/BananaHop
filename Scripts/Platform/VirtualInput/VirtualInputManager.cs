@@ -7,13 +7,11 @@ namespace BabyMonkey;
 public sealed class VirtualInputManager
 {
     private const int MaxTouchSlots = 8;
-    private const float StickDeadzone = 0.5f;
 
     private readonly int[] _touchIds = new int[MaxTouchSlots];
     private readonly bool[] _touchActive = new bool[MaxTouchSlots];
     private readonly bool[] _touchIsMonkey = new bool[MaxTouchSlots];
     private readonly Vector2[] _touchPositions = new Vector2[MaxTouchSlots];
-    private readonly List<int> _joypadIds = new List<int>(4);
 
     private readonly bool[] _actionDown = new bool[32];
     private readonly bool[] _actionJustPressed = new bool[32];
@@ -30,6 +28,8 @@ public sealed class VirtualInputManager
     private bool _pointerRightJustPressed;
     private bool _pointerRightJustReleased;
 
+    public InputDeviceTracker DeviceTracker { get; set; }
+
     public VirtualPointer Pointer => new VirtualPointer(
         _pointerPosition,
         _pointerDown,
@@ -40,26 +40,12 @@ public sealed class VirtualInputManager
         _pointerRightJustReleased,
         0);
 
-    public VirtualInputManager()
+    public VirtualInputManager(InputDeviceTracker tracker = null)
     {
+        DeviceTracker = tracker;
         for (int i = 0; i < MaxTouchSlots; i++)
         {
             _touchIds[i] = -1;
-        }
-        RefreshJoypads();
-    }
-
-    public void RefreshJoypads()
-    {
-        _joypadIds.Clear();
-        Godot.Collections.Array<int> connected = Input.GetConnectedJoypads();
-        for (int i = 0; i < connected.Count; i++)
-        {
-            _joypadIds.Add(connected[i]);
-        }
-        if (_joypadIds.Count == 0)
-        {
-            _joypadIds.Add(0);
         }
     }
 
@@ -128,6 +114,7 @@ public sealed class VirtualInputManager
     public void ProcessHardwareEvent(InputEvent @event, Vector2 localPosition, Vector2 viewportSize, InputBindingConfig config)
     {
         _pointerPosition = localPosition;
+        DeviceTracker?.EvaluateHardwareEvent(@event);
 
         if (@event is InputEventMouseButton mb)
         {
@@ -248,23 +235,65 @@ public sealed class VirtualInputManager
         {
             HandleKeyEvent(keyEvent.Keycode, keyEvent.Pressed, config);
         }
+        else if (@event is InputEventJoypadButton joypadButton)
+        {
+            HandleJoypadButton(joypadButton.ButtonIndex, joypadButton.Pressed);
+        }
+    }
+
+    private void HandleJoypadButton(JoyButton button, bool pressed)
+    {
+        VirtualAction action = button switch
+        {
+            JoyButton.A => VirtualAction.Confirm,
+            JoyButton.B => VirtualAction.Cancel,
+            JoyButton.X => VirtualAction.MonkeyJump,
+            JoyButton.Y => VirtualAction.ActionAuxiliary,
+            JoyButton.Start => VirtualAction.Start,
+            JoyButton.Back => VirtualAction.Pause,
+            JoyButton.DpadUp => VirtualAction.NavigateUp,
+            JoyButton.DpadDown => VirtualAction.NavigateDown,
+            JoyButton.DpadLeft => VirtualAction.NavigateLeft,
+            JoyButton.DpadRight => VirtualAction.NavigateRight,
+            JoyButton.LeftShoulder => VirtualAction.TabPrevious,
+            JoyButton.RightShoulder => VirtualAction.TabNext,
+            _ => VirtualAction.None
+        };
+
+        if (action == VirtualAction.None)
+        {
+            return;
+        }
+
+        if (pressed)
+        {
+            LatchPress(action);
+        }
+        else
+        {
+            LatchRelease(action);
+        }
     }
 
     private void HandleKeyEvent(Key key, bool pressed, InputBindingConfig config)
     {
-        if (key == Key.Escape)
+        if (key == (config?.PauseKey ?? Key.P))
         {
             if (pressed) LatchPress(VirtualAction.Pause);
             else LatchRelease(VirtualAction.Pause);
-
-            if (pressed) LatchPress(VirtualAction.Cancel);
-            else LatchRelease(VirtualAction.Cancel);
         }
 
-        if (key == Key.Enter || key == Key.KpEnter || key == Key.Space)
+        if (key == Key.Enter || key == Key.KpEnter)
         {
             if (pressed) LatchPress(VirtualAction.Confirm);
             else LatchRelease(VirtualAction.Confirm);
+        }
+
+        bool isStart = config != null ? config.IsStartKey(key) : (key == Key.Enter || key == Key.KpEnter);
+        if (isStart)
+        {
+            if (pressed) LatchPress(VirtualAction.Start);
+            else LatchRelease(VirtualAction.Start);
         }
 
         if (key == Key.Up || key == Key.W)
@@ -356,6 +385,8 @@ public sealed class VirtualInputManager
 
     public void Poll(InputBindingConfig config)
     {
+        DeviceTracker?.PollActiveDevices();
+
         bool anyTouchLeft = false;
         bool anyTouchRight = false;
         bool anyTouch = false;
@@ -395,61 +426,6 @@ public sealed class VirtualInputManager
             if (!rawPig && (Input.IsKeyPressed(config.PigJumpKey) || Input.IsKeyPressed(Key.Right) || Input.IsKeyPressed(Key.Down)))
             {
                 rawPig = true;
-            }
-
-            for (int j = 0; j < _joypadIds.Count; j++)
-            {
-                int joyId = _joypadIds[j];
-                if (!rawJump && (Input.IsJoyButtonPressed(joyId, config.JumpJoyButton) ||
-                                 Input.IsJoyButtonPressed(joyId, JoyButton.DpadUp) ||
-                                 Input.GetJoyAxis(joyId, JoyAxis.TriggerRight) > StickDeadzone ||
-                                 Input.GetJoyAxis(joyId, JoyAxis.LeftY) < -StickDeadzone))
-                {
-                    rawJump = true;
-                }
-
-                if (!rawMonkey && (Input.IsJoyButtonPressed(joyId, config.MonkeyJoyButton) ||
-                                   Input.IsJoyButtonPressed(joyId, JoyButton.LeftShoulder) ||
-                                   Input.IsJoyButtonPressed(joyId, JoyButton.DpadLeft) ||
-                                   Input.GetJoyAxis(joyId, JoyAxis.TriggerLeft) > StickDeadzone ||
-                                   Input.GetJoyAxis(joyId, JoyAxis.LeftX) < -StickDeadzone))
-                {
-                    rawMonkey = true;
-                }
-
-                if (!rawPig && (Input.IsJoyButtonPressed(joyId, config.PigJoyButton) ||
-                                Input.IsJoyButtonPressed(joyId, JoyButton.RightShoulder) ||
-                                Input.IsJoyButtonPressed(joyId, JoyButton.DpadRight) ||
-                                Input.IsJoyButtonPressed(joyId, JoyButton.DpadDown) ||
-                                Input.GetJoyAxis(joyId, JoyAxis.LeftX) > StickDeadzone))
-                {
-                    rawPig = true;
-                }
-
-                if (Input.IsJoyButtonPressed(joyId, JoyButton.DpadUp))
-                {
-                    LatchPress(VirtualAction.NavigateUp);
-                }
-                if (Input.IsJoyButtonPressed(joyId, JoyButton.DpadDown))
-                {
-                    LatchPress(VirtualAction.NavigateDown);
-                }
-                if (Input.IsJoyButtonPressed(joyId, JoyButton.DpadLeft))
-                {
-                    LatchPress(VirtualAction.NavigateLeft);
-                }
-                if (Input.IsJoyButtonPressed(joyId, JoyButton.DpadRight))
-                {
-                    LatchPress(VirtualAction.NavigateRight);
-                }
-                if (Input.IsJoyButtonPressed(joyId, config.JumpJoyButton))
-                {
-                    LatchPress(VirtualAction.Confirm);
-                }
-                if (Input.IsJoyButtonPressed(joyId, JoyButton.B) || Input.IsJoyButtonPressed(joyId, JoyButton.Back))
-                {
-                    LatchPress(VirtualAction.Cancel);
-                }
             }
         }
         else

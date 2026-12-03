@@ -4,6 +4,8 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Xml.Linq;
+using Godot;
+using FileAccess = Godot.FileAccess;
 
 namespace BabyMonkey;
 
@@ -11,12 +13,12 @@ public static class PlistParser
 {
     public static object Parse(string filePath)
     {
-        if (!File.Exists(filePath))
+        if (string.IsNullOrEmpty(filePath) || !FileAccess.FileExists(filePath))
         {
             return null;
         }
 
-        byte[] data = File.ReadAllBytes(filePath);
+        byte[] data = FileAccess.GetFileAsBytes(filePath);
         return ParseBytes(data);
     }
 

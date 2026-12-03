@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Godot;
+using FileAccess = Godot.FileAccess;
 
 namespace BabyMonkey;
 
@@ -56,63 +57,131 @@ public class AssetManager
         }
     }
 
+    private const string AssetRoot = "res://assets";
+
     private void DiscoverAllAssets()
     {
-        string assetsDir = ProjectSettings.GlobalizePath("res://assets");
-        if (string.IsNullOrEmpty(assetsDir) || !Directory.Exists(assetsDir))
+        if (DirAccess.Open(AssetRoot) == null)
         {
             GameLog.Error(
                 "AssetManager",
-                "res://assets is not reachable through the filesystem. Asset discovery requires loose files; " +
-                "a packed (.pck) build cannot enumerate assets this way. The build will start with no fonts, " +
+                "res://assets could not be opened for enumeration. The build will start with no fonts, " +
                 "audio or sprite atlases.");
             return;
         }
 
-        DiscoverSpriteSheets(assetsDir);
-        DiscoverFonts(assetsDir);
-        DiscoverAudio(assetsDir);
-        DiscoverPrefabs(assetsDir);
-        DiscoverScenes(assetsDir);
-        DiscoverParticles(assetsDir);
-        DiscoverAnimations(assetsDir);
+        DiscoverSpriteSheets();
+        DiscoverFonts();
+        DiscoverAudio();
+        DiscoverPrefabs();
+        DiscoverScenes();
+        DiscoverParticles();
+        DiscoverAnimations();
+
+        GameLog.Info(
+            "AssetManager",
+            $"Discovered {_sheets.Count} sheet keys, {_fonts.Count} font keys, {_sounds.Count} audio keys, " +
+            $"{_fabs.Count} fab keys, {_scenes.Count} scenes, {_particles.Count} particles, {_animations.Count} animations");
     }
 
-    private static string _projectRootCache;
-
-    private static string ProjectRoot()
+    /// <summary>
+    /// Enumerates <paramref name="resDir"/> through Godot's virtual filesystem so the
+    /// same code path works for loose project files and for assets packed into the
+    /// executable.
+    /// </summary>
+    private static void CollectResFiles(string resDir, string extension, List<string> outPaths)
     {
-        if (_projectRootCache == null)
+        DirAccess dir = DirAccess.Open(resDir);
+        if (dir == null)
         {
-            string root = ProjectSettings.GlobalizePath("res://");
-            if (string.IsNullOrEmpty(root))
-            {
-                root = OS.GetExecutablePath().GetBaseDir();
-            }
-            if (string.IsNullOrEmpty(root))
-            {
-                root = Directory.GetCurrentDirectory();
-            }
-            _projectRootCache = root;
+            return;
         }
-        return _projectRootCache;
+
+        dir.ListDirBegin();
+        while (true)
+        {
+            string entry = dir.GetNext();
+            if (string.IsNullOrEmpty(entry))
+            {
+                break;
+            }
+
+            if (entry == "." || entry == "..")
+            {
+                continue;
+            }
+
+            string child = resDir + "/" + entry;
+            if (dir.CurrentIsDir())
+            {
+                CollectResFiles(child, extension, outPaths);
+            }
+            else if (entry.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+            {
+                outPaths.Add(child);
+            }
+        }
+
+        dir.ListDirEnd();
     }
 
-    private void DiscoverSpriteSheets(string baseDir)
+    /// <summary>
+    /// Collects every <paramref name="extension"/> asset under <see cref="AssetRoot"/>.
+    /// Imported asset types (textures, fonts, audio) are stored in an exported build as a
+    /// sidecar <c>.import</c> file plus the compiled resource, so the source file is not
+    /// present in the pack. Those entries are recovered from the <c>.import</c> sidecars.
+    /// </summary>
+    private static void CollectResPaths(string extension, List<string> outPaths)
     {
-        string[] kssFiles = Directory.GetFiles(baseDir, "*.kss", SearchOption.AllDirectories);
+        HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        List<string> raw = new List<string>(256);
+        CollectResFiles(AssetRoot, extension, raw);
+        foreach (string path in raw)
+        {
+            if (seen.Add(path))
+            {
+                outPaths.Add(path);
+            }
+        }
+
+        string importSuffix = extension + ".import";
+        List<string> imports = new List<string>(256);
+        CollectResFiles(AssetRoot, importSuffix, imports);
+        foreach (string importPath in imports)
+        {
+            string path = importPath.Substring(0, importPath.Length - ".import".Length);
+            if (seen.Add(path))
+            {
+                outPaths.Add(path);
+            }
+        }
+    }
+
+    private static string RelativeKey(string resPath)
+    {
+        if (resPath.Length > AssetRoot.Length + 1 && resPath.StartsWith(AssetRoot + "/", StringComparison.Ordinal))
+        {
+            return resPath.Substring(AssetRoot.Length + 1);
+        }
+
+        return resPath;
+    }
+
+    private void DiscoverSpriteSheets()
+    {
+        List<string> kssFiles = new List<string>(128);
+        CollectResFiles(AssetRoot, ".kss", kssFiles);
         foreach (string kss in kssFiles)
         {
             try
             {
                 string png = Path.ChangeExtension(kss, ".png");
-                if (File.Exists(png))
+                if (ResourceLoader.Exists(png) || FileAccess.FileExists(png))
                 {
-                    string key = Path.GetFileName(kss);
                     SpriteSheet sheet = new SpriteSheet(kss, png);
-                    _sheets[key] = sheet;
-                    string relKey = Path.GetRelativePath(baseDir, kss).Replace('\\', '/');
-                    _sheets[relKey] = sheet;
+                    _sheets[Path.GetFileName(kss)] = sheet;
+                    _sheets[RelativeKey(kss)] = sheet;
                 }
             }
             catch (Exception ex)
@@ -122,138 +191,121 @@ public class AssetManager
         }
     }
 
-    private void DiscoverFonts(string baseDir)
+    private void DiscoverFonts()
     {
-        string[] fontExts = ["*.fnt", "*.ttf", "*.otf"];
-        foreach (string ext in fontExts)
-        {
-            string[] fontFiles = Directory.GetFiles(baseDir, ext, SearchOption.AllDirectories);
-            foreach (string fontPath in fontFiles)
-            {
-                try
-                {
-                    string resPath = "res://" + Path.GetRelativePath(ProjectRoot(), fontPath).Replace('\\', '/');
-                    if (ResourceLoader.Exists(resPath))
-                    {
-                        Font font = GD.Load<Font>(resPath);
-                        if (font != null)
-                        {
-                            if (font is FontFile fontFile && !fontPath.EndsWith(".fnt", StringComparison.OrdinalIgnoreCase))
-                            {
-                                fontFile.GenerateMipmaps = true;
-                                fontFile.Antialiasing = TextServer.FontAntialiasing.Gray;
-                                fontFile.SubpixelPositioning = TextServer.SubpixelPositioning.Auto;
-                                fontFile.MultichannelSignedDistanceField = true;
-                                fontFile.MsdfSize = 48;
-                                fontFile.MsdfPixelRange = 8;
-                            }
+        List<string> fontFiles = new List<string>(32);
+        CollectResPaths(".fnt", fontFiles);
+        CollectResPaths(".ttf", fontFiles);
+        CollectResPaths(".otf", fontFiles);
 
-                            string nameNoExt = Path.GetFileNameWithoutExtension(fontPath);
-                            string fileName = Path.GetFileName(fontPath);
-                            _fonts[nameNoExt] = font;
-                            _fonts[fileName] = font;
-                        }
-                    }
-                }
-                catch (Exception ex)
+        foreach (string resPath in fontFiles)
+        {
+            try
+            {
+                if (!ResourceLoader.Exists(resPath))
                 {
-                    GameLog.Warn("AssetManager", $"Failed to load font {fontPath}: {ex.Message}");
+                    continue;
                 }
+
+                Font font = GD.Load<Font>(resPath);
+                if (font == null)
+                {
+                    continue;
+                }
+
+                if (font is FontFile fontFile && !resPath.EndsWith(".fnt", StringComparison.OrdinalIgnoreCase))
+                {
+                    fontFile.GenerateMipmaps = true;
+                    fontFile.Antialiasing = TextServer.FontAntialiasing.Gray;
+                    fontFile.SubpixelPositioning = TextServer.SubpixelPositioning.Auto;
+                    fontFile.MultichannelSignedDistanceField = true;
+                    fontFile.MsdfSize = 48;
+                    fontFile.MsdfPixelRange = 8;
+                }
+
+                _fonts[Path.GetFileNameWithoutExtension(resPath)] = font;
+                _fonts[Path.GetFileName(resPath)] = font;
+            }
+            catch (Exception ex)
+            {
+                GameLog.Warn("AssetManager", $"Failed to load font {resPath}: {ex.Message}");
             }
         }
     }
 
-    private void DiscoverAudio(string baseDir)
+    private void DiscoverAudio()
     {
-        string[] audioExts = ["*.wav", "*.mp3", "*.ogg"];
-        foreach (string ext in audioExts)
+        List<string> audioFiles = new List<string>(64);
+        CollectResPaths(".wav", audioFiles);
+        CollectResPaths(".mp3", audioFiles);
+        CollectResPaths(".ogg", audioFiles);
+
+        foreach (string resPath in audioFiles)
         {
-            string[] files = Directory.GetFiles(baseDir, ext, SearchOption.AllDirectories);
-            foreach (string file in files)
+            try
             {
-                try
+                if (!ResourceLoader.Exists(resPath))
                 {
-                    string resPath = "res://" + Path.GetRelativePath(ProjectRoot(), file).Replace('\\', '/');
-                    if (ResourceLoader.Exists(resPath))
-                    {
-                        AudioStream stream = GD.Load<AudioStream>(resPath);
-                        if (stream != null)
-                        {
-                            string bname = Path.GetFileName(file);
-                            string nameNoExt = Path.GetFileNameWithoutExtension(file);
-                            _sounds[bname] = stream;
-                            _sounds[nameNoExt] = stream;
-                        }
-                    }
+                    continue;
                 }
-                catch (Exception ex)
+
+                AudioStream stream = GD.Load<AudioStream>(resPath);
+                if (stream == null)
                 {
-                    GameLog.Warn("AssetManager", $"Failed to load audio {file}: {ex.Message}");
+                    continue;
                 }
+
+                _sounds[Path.GetFileName(resPath)] = stream;
+                _sounds[Path.GetFileNameWithoutExtension(resPath)] = stream;
+            }
+            catch (Exception ex)
+            {
+                GameLog.Warn("AssetManager", $"Failed to load audio {resPath}: {ex.Message}");
             }
         }
     }
 
-    private void DiscoverPrefabs(string baseDir)
+    private void DiscoverFabNodes(string extension, string label)
     {
-        string[] kfabs = Directory.GetFiles(baseDir, "*.kfab", SearchOption.AllDirectories);
-        foreach (string f in kfabs)
+        List<string> files = new List<string>(256);
+        CollectResFiles(AssetRoot, extension, files);
+        foreach (string f in files)
         {
-            if (f.EndsWith("~")) continue;
             try
             {
                 KFabNode node = KFabParser.Parse(f);
                 if (node != null)
                 {
-                    string key = Path.GetFileName(f);
-                    string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
-                    _fabs[key] = node;
-                    _fabs[relKey] = node;
+                    _fabs[Path.GetFileName(f)] = node;
+                    _fabs[RelativeKey(f)] = node;
                 }
             }
             catch (Exception ex)
             {
-                GameLog.Warn("AssetManager", $"Failed to parse kfab {f}: {ex.Message}");
-            }
-        }
-
-        string[] prefabs = Directory.GetFiles(baseDir, "*.prefab", SearchOption.AllDirectories);
-        foreach (string f in prefabs)
-        {
-            if (f.EndsWith("~")) continue;
-            try
-            {
-                KFabNode node = KFabParser.Parse(f);
-                if (node != null)
-                {
-                    string key = Path.GetFileName(f);
-                    string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
-                    _fabs[key] = node;
-                    _fabs[relKey] = node;
-                }
-            }
-            catch (Exception ex)
-            {
-                GameLog.Warn("AssetManager", $"Failed to parse prefab {f}: {ex.Message}");
+                GameLog.Warn("AssetManager", $"Failed to parse {label} {f}: {ex.Message}");
             }
         }
     }
 
-    private void DiscoverScenes(string baseDir)
+    private void DiscoverPrefabs()
     {
-        string[] scenes = Directory.GetFiles(baseDir, "*.kscene", SearchOption.AllDirectories);
-        foreach (string f in scenes)
+        DiscoverFabNodes(".kfab", "kfab");
+        DiscoverFabNodes(".prefab", "prefab");
+    }
+
+    private void DiscoverScenes()
+    {
+        List<string> files = new List<string>(64);
+        CollectResFiles(AssetRoot, ".kscene", files);
+        foreach (string f in files)
         {
-            if (f.EndsWith("~")) continue;
             try
             {
                 KSceneData scene = KSceneParser.Parse(f);
                 if (scene != null)
                 {
-                    string key = Path.GetFileName(f);
-                    string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
-                    _scenes[key] = scene;
-                    _scenes[relKey] = scene;
+                    _scenes[Path.GetFileName(f)] = scene;
+                    _scenes[RelativeKey(f)] = scene;
                 }
             }
             catch (Exception ex)
@@ -263,21 +315,19 @@ public class AssetManager
         }
     }
 
-    private void DiscoverParticles(string baseDir)
+    private void DiscoverParticles()
     {
-        string[] particleFiles = Directory.GetFiles(baseDir, "*.kparticle", SearchOption.AllDirectories);
-        foreach (string f in particleFiles)
+        List<string> files = new List<string>(128);
+        CollectResFiles(AssetRoot, ".kparticle", files);
+        foreach (string f in files)
         {
-            if (f.EndsWith("~")) continue;
             try
             {
                 KParticleConfig p = KParticleParser.Parse(f);
                 if (p != null)
                 {
-                    string key = Path.GetFileName(f);
-                    string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
-                    _particles[key] = p;
-                    _particles[relKey] = p;
+                    _particles[Path.GetFileName(f)] = p;
+                    _particles[RelativeKey(f)] = p;
                 }
             }
             catch (Exception ex)
@@ -286,46 +336,44 @@ public class AssetManager
             }
         }
 
-        string[] plistFiles = Directory.GetFiles(baseDir, "*.plist", SearchOption.AllDirectories);
+        List<string> plistFiles = new List<string>(256);
+        CollectResFiles(AssetRoot, ".plist", plistFiles);
         foreach (string f in plistFiles)
         {
-            if (f.EndsWith("~")) continue;
-            if (f.Contains("particle", StringComparison.OrdinalIgnoreCase))
+            if (!f.Contains("particle", StringComparison.OrdinalIgnoreCase))
             {
-                try
+                continue;
+            }
+
+            try
+            {
+                KParticleConfig p = KParticleParser.Parse(f);
+                if (p != null)
                 {
-                    KParticleConfig p = KParticleParser.Parse(f);
-                    if (p != null)
-                    {
-                        string key = Path.GetFileName(f);
-                        string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
-                        _particles[key] = p;
-                        _particles[relKey] = p;
-                    }
+                    _particles[Path.GetFileName(f)] = p;
+                    _particles[RelativeKey(f)] = p;
                 }
-                catch (Exception ex)
-                {
-                    GameLog.Warn("AssetManager", $"Failed to parse plist particle {f}: {ex.Message}");
-                }
+            }
+            catch (Exception ex)
+            {
+                GameLog.Warn("AssetManager", $"Failed to parse plist particle {f}: {ex.Message}");
             }
         }
     }
 
-    private void DiscoverAnimations(string baseDir)
+    private void DiscoverAnimations()
     {
-        string[] kataFiles = Directory.GetFiles(baseDir, "*.kata", SearchOption.AllDirectories);
-        foreach (string f in kataFiles)
+        List<string> files = new List<string>(128);
+        CollectResFiles(AssetRoot, ".kata", files);
+        foreach (string f in files)
         {
-            if (f.EndsWith("~")) continue;
             try
             {
                 KAnimationData anim = KAnimationParser.Parse(f);
                 if (anim != null)
                 {
-                    string key = Path.GetFileName(f);
-                    string relKey = Path.GetRelativePath(baseDir, f).Replace('\\', '/');
-                    _animations[key] = anim;
-                    _animations[relKey] = anim;
+                    _animations[Path.GetFileName(f)] = anim;
+                    _animations[RelativeKey(f)] = anim;
                 }
             }
             catch (Exception ex)

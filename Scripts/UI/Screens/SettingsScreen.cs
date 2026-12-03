@@ -72,7 +72,7 @@ public sealed class SettingsScreen : IUiScreen
 
     private void HandleOriginalInput(VirtualInputManager input, UiContext context)
     {
-        if (input.JustPressed(VirtualAction.Cancel))
+        if (input.JustPressed(VirtualAction.Cancel) || input.JustPressed(VirtualAction.OpenSettings))
         {
             context.OpenMenu?.Invoke();
             return;
@@ -141,7 +141,7 @@ public sealed class SettingsScreen : IUiScreen
 
     private void HandleGraphicsInput(VirtualInputManager input, UiContext context)
     {
-        if (input.JustPressed(VirtualAction.Cancel))
+        if (input.JustPressed(VirtualAction.Cancel) || input.JustPressed(VirtualAction.OpenSettings))
         {
             _view = SettingsView.Original;
             return;
@@ -365,31 +365,34 @@ public sealed class SettingsScreen : IUiScreen
         float centerX = panelX + panelW * 0.5f;
 
         int titleSz = Mathf.Max(18, Mathf.RoundToInt(18.0f * panelScale));
-        string title = "SETTINGS";
+        string title = GlyphDictionary.GetTitle("SETTINGS");
         Vector2 tSz = hvdBig.GetStringSize(title, HorizontalAlignment.Left, -1.0f, titleSz);
         UiDrawingUtils.DrawShadowedString(canvas, hvdBig, new Vector2(centerX - tSz.X * 0.5f, panelY + 38.0f * panelScale), title, titleSz, Colors.White, new Vector2(2.5f, 2.5f) * uiScale);
 
         int iconLblSz = Mathf.Max(12, Mathf.RoundToInt(10.0f * panelScale));
         string soundLbl = (context.Config != null && context.Config.SoundMuted) ? "SOUND: OFF" : "SOUND: ON";
 
-        Vector2 hSz = hvdBig.GetStringSize("HELP", HorizontalAlignment.Left, -1.0f, iconLblSz);
-        UiDrawingUtils.DrawShadowedString(canvas, hvdBig, new Vector2(_origSettingsHelpRect.Position.X + (_origSettingsHelpRect.Size.X - hSz.X) * 0.5f, _origSettingsHelpRect.End.Y + 14.0f * panelScale), "HELP", iconLblSz, _origSettingsSelectedIndex == 0 ? new Color(1.15f, 1.15f, 0.85f) : Colors.White, new Vector2(1.5f, 1.5f) * uiScale);
+        string helpTitle = GlyphDictionary.GetTitle("HELP");
+        Vector2 hSz = hvdBig.GetStringSize(helpTitle, HorizontalAlignment.Left, -1.0f, iconLblSz);
+        UiDrawingUtils.DrawShadowedString(canvas, hvdBig, new Vector2(_origSettingsHelpRect.Position.X + (_origSettingsHelpRect.Size.X - hSz.X) * 0.5f, _origSettingsHelpRect.End.Y + 14.0f * panelScale), helpTitle, iconLblSz, _origSettingsSelectedIndex == 0 ? new Color(1.15f, 1.15f, 0.85f) : Colors.White, new Vector2(1.5f, 1.5f) * uiScale);
 
         Vector2 sSz = hvdBig.GetStringSize(soundLbl, HorizontalAlignment.Left, -1.0f, iconLblSz);
         UiDrawingUtils.DrawShadowedString(canvas, hvdBig, new Vector2(_origSettingsSoundRect.Position.X + (_origSettingsSoundRect.Size.X - sSz.X) * 0.5f, _origSettingsSoundRect.End.Y + 14.0f * panelScale), soundLbl, iconLblSz, _origSettingsSelectedIndex == 1 ? new Color(1.15f, 1.15f, 0.85f) : Colors.White, new Vector2(1.5f, 1.5f) * uiScale);
 
-        Vector2 cSz = hvdBig.GetStringSize("CREDITS", HorizontalAlignment.Left, -1.0f, iconLblSz);
-        UiDrawingUtils.DrawShadowedString(canvas, hvdBig, new Vector2(_origSettingsCreditsRect.Position.X + (_origSettingsCreditsRect.Size.X - cSz.X) * 0.5f, _origSettingsCreditsRect.End.Y + 14.0f * panelScale), "CREDITS", iconLblSz, _origSettingsSelectedIndex == 2 ? new Color(1.15f, 1.15f, 0.85f) : Colors.White, new Vector2(1.5f, 1.5f) * uiScale);
+        string creditsTitle = GlyphDictionary.GetTitle("CREDITS");
+        Vector2 cSz = hvdBig.GetStringSize(creditsTitle, HorizontalAlignment.Left, -1.0f, iconLblSz);
+        UiDrawingUtils.DrawShadowedString(canvas, hvdBig, new Vector2(_origSettingsCreditsRect.Position.X + (_origSettingsCreditsRect.Size.X - cSz.X) * 0.5f, _origSettingsCreditsRect.End.Y + 14.0f * panelScale), creditsTitle, iconLblSz, _origSettingsSelectedIndex == 2 ? new Color(1.15f, 1.15f, 0.85f) : Colors.White, new Vector2(1.5f, 1.5f) * uiScale);
 
         bool gfxActive = _origSettingsGraphicsRect.HasPoint(context.PointerPosition) || _origSettingsSelectedIndex == 3;
         Color gfxFill = gfxActive ? new Color(0.52f, 0.28f, 0.06f, 0.96f) : new Color(0.40f, 0.21f, 0.05f, 0.94f);
         Color gfxBorder = gfxActive ? Colors.Yellow : Colors.Gold;
         Color gfxTextCol = gfxActive ? new Color(1.15f, 1.15f, 0.88f) : Colors.White;
         int gfxFontSz = Mathf.Max(14, Mathf.RoundToInt(11.5f * panelScale));
-        UiDrawingUtils.DrawCartoonButton(canvas, _origSettingsGraphicsRect, "GRAPHICS & HARDWARE", gfxActive, hvdBig, gfxFontSz, uiScale, gfxFill, gfxBorder, gfxTextCol);
+        string gfxLabel = GlyphDictionary.GetTitle("GRAPHICS");
+        UiDrawingUtils.DrawCartoonButton(canvas, _origSettingsGraphicsRect, gfxLabel, gfxActive, hvdBig, gfxFontSz, uiScale, gfxFill, gfxBorder, gfxTextCol);
 
         int baseHintSz = Mathf.Max(14, Mathf.RoundToInt(22.0f * uiScale));
-        string hint = "[H] Help   |   [M] Sound   |   [C] Credits   |   [G] Graphics & Hardware   |   [ESC] Back";
+        string hint = GlyphDictionary.GetSettingsPrompt(context.ActiveDevice, context.Config);
         int hintSz = UiDrawingUtils.FitFontSize(hvdBig, hint, baseHintSz, safe.Size.X - 24.0f * uiScale, 12);
         Vector2 hintVec = hvdBig.GetStringSize(hint, HorizontalAlignment.Left, -1.0f, hintSz);
         float footerY = Mathf.Min(safe.End.Y - 12.0f * uiScale, panelY + panelH + 40.0f * uiScale);
@@ -487,7 +490,7 @@ public sealed class SettingsScreen : IUiScreen
 
         float centerX = panelX + panelW * 0.5f;
         int titleFontSz = Mathf.Max(16, Mathf.RoundToInt(15.0f * panelScale));
-        string title = "GRAPHICS & HARDWARE";
+        string title = GlyphDictionary.GetTitle("GRAPHICS");
         Vector2 titleSz = hvdBig.GetStringSize(title, HorizontalAlignment.Left, -1.0f, titleFontSz);
         UiDrawingUtils.DrawShadowedString(canvas, hvdBig, new Vector2(centerX - titleSz.X * 0.5f, panelY + 32.0f * panelScale), title, titleFontSz, Colors.White, new Vector2(2.2f, 2.2f) * uiScale);
 
@@ -526,7 +529,7 @@ public sealed class SettingsScreen : IUiScreen
 
         int footerFontSz = Mathf.Max(14, Mathf.RoundToInt(22.0f * uiScale));
         float footerY = Mathf.Min(safe.End.Y - 10.0f * uiScale, panelY + panelH + 34.0f * uiScale);
-        string settingsHint = "[UP/DOWN] Select   |   [LEFT/RIGHT] Adjust   |   [ESC] Back";
+        string settingsHint = GlyphDictionary.GetGraphicsPrompt(context.ActiveDevice, context.Config);
         Vector2 shSz = hvdBig.GetStringSize(settingsHint, HorizontalAlignment.Left, -1.0f, footerFontSz);
         UiDrawingUtils.DrawShadowedString(canvas, hvdBig, new Vector2(centerX - shSz.X * 0.5f, footerY), settingsHint, footerFontSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.72f);
     }

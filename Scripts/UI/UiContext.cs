@@ -16,6 +16,13 @@ public sealed class UiContext
     public GameState CurrentState { get; set; }
     public Vector2 PointerPosition { get; set; }
 
+    public InputDeviceType ActiveDevice { get; set; } = InputDeviceType.KeyboardMouse;
+    public InputDeviceTracker DeviceTracker { get; set; }
+
+    public bool HybridTouchOverlay =>
+        ActiveDevice == InputDeviceType.Touch ||
+        (DeviceTracker != null && DeviceTracker.HasTouchscreen);
+
     public Action StartGame { get; set; }
     public Action OpenMenu { get; set; }
     public Action OpenStore { get; set; }

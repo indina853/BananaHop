@@ -37,7 +37,7 @@ public partial class Main : Node2D
     private const float LogicalBaseHeight = 320.0f;
     private const float BaseGroundOffsetFromBottom = 80.0f;
     private const float BaseGroundY = 240.0f;
-    private const float MouseHideDelay = 1.8f;
+    private const float MouseHideDelay = 3.0f;
 
 
     private readonly DeterministicClock _clock = new DeterministicClock();
@@ -976,6 +976,17 @@ public partial class Main : Node2D
         }
     }
 
+    /// <summary>
+    /// Returns to the settings screen from one of its sub-screens (graphics, help, credits,
+    /// controls) while preserving where settings itself was opened from. Without this the
+    /// default return state is Main Menu, so leaving a sub-screen while paused would drop the
+    /// player out of the game instead of back to the pause menu.
+    /// </summary>
+    private void ReturnToSettings()
+    {
+        OpenSettings(_settingsReturnState);
+    }
+
     private void OpenGraphicsSettings(GameState returnState)
     {
         _graphicsReturnState = returnState;
@@ -1577,10 +1588,6 @@ public partial class Main : Node2D
                 _inputRouter.Reset();
                 PauseSessionAudio();
             }
-            else if (_state == GameState.Paused && _inputConfig.IsStartKey(keyEvent.Keycode))
-            {
-                OpenSettings(GameState.Paused);
-            }
             else if (_state == GameState.Paused && (keyEvent.Keycode == Key.Escape || _inputConfig.IsPauseKey(keyEvent.Keycode)))
             {
                 _state = GameState.Playing;
@@ -1601,7 +1608,7 @@ public partial class Main : Node2D
                 {
                     if (_graphicsReturnState == GameState.Settings)
                     {
-                        OpenSettings();
+                        ReturnToSettings();
                     }
                     else
                     {
@@ -1610,7 +1617,7 @@ public partial class Main : Node2D
                 }
                 else if (_state == GameState.Help || _state == GameState.Credits || _state == GameState.Controls)
                 {
-                    OpenSettings();
+                    ReturnToSettings();
                 }
                 else if (_state == GameState.GameOver)
                 {
@@ -1642,7 +1649,7 @@ public partial class Main : Node2D
                 {
                     _pauseMenuIndex = (_pauseMenuIndex + 1) % 4;
                 }
-                else if (keyEvent.Keycode == Key.Space)
+                else if (keyEvent.Keycode == Key.Space || keyEvent.Keycode == Key.Enter)
                 {
                     ExecutePauseSelection();
                 }
@@ -1717,7 +1724,7 @@ public partial class Main : Node2D
             {
                 if (keyEvent.Keycode == Key.Escape || keyEvent.Keycode == Key.B)
                 {
-                    OpenSettings();
+                    ReturnToSettings();
                 }
                 else if (keyEvent.Keycode == Key.Up || keyEvent.Keycode == Key.W)
                 {
@@ -1750,7 +1757,7 @@ public partial class Main : Node2D
                     }
                     else if (_controlsSelectedIndex == 7)
                     {
-                        OpenSettings();
+                        ReturnToSettings();
                     }
                 }
             }
@@ -1760,7 +1767,7 @@ public partial class Main : Node2D
                 {
                     if (_graphicsReturnState == GameState.Settings)
                     {
-                        OpenSettings();
+                        ReturnToSettings();
                     }
                     else
                     {
@@ -1788,7 +1795,7 @@ public partial class Main : Node2D
             {
                 if (keyEvent.Keycode == Key.Escape || keyEvent.Keycode == Key.B || keyEvent.Keycode == Key.Enter)
                 {
-                    OpenSettings();
+                    ReturnToSettings();
                 }
                 else if (keyEvent.Keycode == Key.Left || keyEvent.Keycode == Key.A)
                 {
@@ -1807,7 +1814,7 @@ public partial class Main : Node2D
             {
                 if (keyEvent.Keycode == Key.Escape || keyEvent.Keycode == Key.B || keyEvent.Keycode == Key.Enter)
                 {
-                    OpenSettings();
+                    ReturnToSettings();
                 }
             }
             else if (_state == GameState.Store)
@@ -2059,7 +2066,7 @@ public partial class Main : Node2D
                         }
                         else if (_controlsBackBtnRect.HasPoint(m))
                         {
-                            OpenSettings();
+                            ReturnToSettings();
                         }
                         else if (_controlsResetBtnRect.HasPoint(m))
                         {
@@ -2088,7 +2095,7 @@ public partial class Main : Node2D
                         {
                             if (_graphicsReturnState == GameState.Settings)
                             {
-                                OpenSettings();
+                                ReturnToSettings();
                             }
                             else
                             {
@@ -2118,7 +2125,7 @@ public partial class Main : Node2D
                     {
                         if (_helpBackBtnRect.HasPoint(m))
                         {
-                            OpenSettings();
+                            ReturnToSettings();
                         }
                         else if (_helpLeftBtnRect.HasPoint(m))
                         {
@@ -2137,7 +2144,7 @@ public partial class Main : Node2D
                     {
                         if (_creditsBackBtnRect.HasPoint(m))
                         {
-                            OpenSettings();
+                            ReturnToSettings();
                         }
                     }
                     else if (_state == GameState.Store)
@@ -2438,7 +2445,7 @@ public partial class Main : Node2D
                     }
                     else if (_controlsBackBtnRect.HasPoint(tPos))
                     {
-                        OpenSettings();
+                        ReturnToSettings();
                     }
                     else if (_controlsResetBtnRect.HasPoint(tPos))
                     {
@@ -2467,7 +2474,7 @@ public partial class Main : Node2D
                     {
                         if (_graphicsReturnState == GameState.Settings)
                         {
-                            OpenSettings();
+                            ReturnToSettings();
                         }
                         else
                         {
@@ -2497,7 +2504,7 @@ public partial class Main : Node2D
                 {
                     if (_helpBackBtnRect.HasPoint(tPos))
                     {
-                        OpenSettings();
+                        ReturnToSettings();
                     }
                     else if (_helpLeftBtnRect.HasPoint(tPos))
                     {
@@ -2516,7 +2523,7 @@ public partial class Main : Node2D
                 {
                     if (_creditsBackBtnRect.HasPoint(tPos))
                     {
-                        OpenSettings();
+                        ReturnToSettings();
                     }
                 }
                 else if (_state == GameState.Store)
@@ -3775,11 +3782,6 @@ public partial class Main : Node2D
         int pHintSz = Mathf.Max(12, Mathf.RoundToInt(20.0f * uiScale));
         Vector2 phSz = hvdMed.GetStringSize(pHint, HorizontalAlignment.Left, -1.0f, pHintSz);
         DrawShadowedString(canvas, hvdMed, new Vector2(cx - phSz.X * 0.5f, _currentSafeRect.End.Y - 18.0f * uiScale), pHint, pHintSz, Colors.White, new Vector2(1.5f, 1.5f) * uiScale, 0.75f);
-
-        string startHint = GlyphDictionary.GetStartHint(_deviceTracker.CurrentDevice, _inputConfig);
-        int startHintSz = Mathf.Max(12, Mathf.RoundToInt(20.0f * uiScale));
-        Vector2 startSz = hvdMed.GetStringSize(startHint, HorizontalAlignment.Left, -1.0f, startHintSz);
-        DrawShadowedString(canvas, hvdMed, new Vector2(cx - startSz.X * 0.5f, _currentSafeRect.End.Y - 46.0f * uiScale), startHint, startHintSz, Colors.Gold, new Vector2(1.5f, 1.5f) * uiScale, 0.75f);
     }
 
     private static void DrawShadowedString(

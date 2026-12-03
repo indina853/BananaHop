@@ -51,24 +51,20 @@ public sealed class InputBindingConfig
     public Key PrimaryJumpKey { get; set; } = Key.Space;
     public Key MonkeyJumpKey { get; set; } = Key.A;
     public Key PigJumpKey { get; set; } = Key.D;
-    public Key PauseKey { get; set; } = Key.Escape;
+    public Key PauseKey { get; set; } = Key.P;
     public Key StoreKey { get; set; } = Key.S;
     public Key SettingsKey { get; set; } = Key.O;
+    public Key StartKey { get; set; } = Key.Enter;
 
-    public JoyButton JumpJoyButton { get; set; } = JoyButton.A;
-    public JoyButton MonkeyJoyButton { get; set; } = JoyButton.X;
-    public JoyButton PigJoyButton { get; set; } = JoyButton.B;
-    public JoyButton PauseJoyButton { get; set; } = JoyButton.Start;
-    public JoyButton StoreJoyButton { get; set; } = JoyButton.Y;
-
-    public static readonly RemapAction[] JoypadActions =
-    {
-        RemapAction.SmartJump,
-        RemapAction.MonkeyJump,
-        RemapAction.PigJump,
-        RemapAction.Pause,
-        RemapAction.Store
-    };
+    public int BindingSignature => HashCode.Combine(
+        PrimaryJumpKey,
+        MonkeyJumpKey,
+        PigJumpKey,
+        PauseKey,
+        StoreKey,
+        SettingsKey,
+        StartKey,
+        AlternateJumpKeys.Count);
 
     public List<Key> AlternateJumpKeys { get; } = new List<Key> { Key.Up, Key.W };
 
@@ -277,44 +273,24 @@ public sealed class InputBindingConfig
         return FormatKeyName(GetKeyForAction(action));
     }
 
-    public JoyButton GetJoyButtonForAction(RemapAction action)
+    public bool IsStartKey(Key key)
     {
-        return action switch
+        if (key == Key.None || key == Key.Escape || key == Key.Backspace || key == Key.Tab)
         {
-            RemapAction.SmartJump => JumpJoyButton,
-            RemapAction.MonkeyJump => MonkeyJoyButton,
-            RemapAction.PigJump => PigJoyButton,
-            RemapAction.Pause => PauseJoyButton,
-            RemapAction.Store => StoreJoyButton,
-            _ => JoyButton.Invalid
-        };
-    }
-
-    public void SetJoyButtonForAction(RemapAction action, JoyButton button)
-    {
-        switch (action)
-        {
-            case RemapAction.SmartJump:
-                JumpJoyButton = button;
-                break;
-            case RemapAction.MonkeyJump:
-                MonkeyJoyButton = button;
-                break;
-            case RemapAction.PigJump:
-                PigJoyButton = button;
-                break;
-            case RemapAction.Pause:
-                PauseJoyButton = button;
-                break;
-            case RemapAction.Store:
-                StoreJoyButton = button;
-                break;
+            return false;
         }
+
+        if (key == StartKey)
+        {
+            return true;
+        }
+
+        return StartKey == Key.Enter && key == Key.KpEnter;
     }
 
-    public string GetJoyButtonName(RemapAction action)
+    public string GetStartKeyName()
     {
-        return FormatJoyButtonName(GetJoyButtonForAction(action));
+        return FormatKeyName(StartKey);
     }
 
     public string GetPrimaryJumpKeyName()
@@ -341,26 +317,6 @@ public sealed class InputBindingConfig
             Key.Alt => "ALT",
             Key.Capslock => "CAPS LOCK",
             _ => key.ToString().ToUpperInvariant()
-        };
-    }
-
-    public static string FormatJoyButtonName(JoyButton button)
-    {
-        return button switch
-        {
-            JoyButton.A => "A / CROSS",
-            JoyButton.B => "B / CIRCLE",
-            JoyButton.X => "X / SQUARE",
-            JoyButton.Y => "Y / TRIANGLE",
-            JoyButton.LeftShoulder => "LB / L1",
-            JoyButton.RightShoulder => "RB / R1",
-            JoyButton.Start => "START / OPTIONS",
-            JoyButton.Back => "BACK / SELECT",
-            JoyButton.DpadUp => "DPAD UP",
-            JoyButton.DpadDown => "DPAD DOWN",
-            JoyButton.DpadLeft => "DPAD LEFT",
-            JoyButton.DpadRight => "DPAD RIGHT",
-            _ => button.ToString().ToUpperInvariant()
         };
     }
 
@@ -402,7 +358,12 @@ public sealed class InputBindingConfig
 
     public bool IsPauseKey(Key key)
     {
-        return key == PauseKey || (PauseKey != Key.Escape && key == Key.Escape) || key == Key.P;
+        return key == PauseKey && !IsStartKey(key);
+    }
+
+    public bool IsBackKey(Key key)
+    {
+        return key == Key.Escape;
     }
 
     public bool IsStoreKey(Key key)
@@ -432,15 +393,10 @@ public sealed class InputBindingConfig
         PrimaryJumpKey = Key.Space;
         MonkeyJumpKey = Key.A;
         PigJumpKey = Key.D;
-        PauseKey = Key.Escape;
+        PauseKey = Key.P;
         StoreKey = Key.S;
         SettingsKey = Key.O;
-
-        JumpJoyButton = JoyButton.A;
-        MonkeyJoyButton = JoyButton.X;
-        PigJoyButton = JoyButton.B;
-        PauseJoyButton = JoyButton.Start;
-        StoreJoyButton = JoyButton.Y;
+        StartKey = Key.Enter;
 
         AlternateJumpKeys.Clear();
         AlternateJumpKeys.Add(Key.Up);
@@ -509,43 +465,11 @@ public sealed class InputBindingConfig
                 }
             }
 
-            if (root.TryGetProperty("jump_joy_button", out JsonElement jumpJoyElement))
+            if (root.TryGetProperty("start_key", out JsonElement startElement))
             {
-                if (Enum.TryParse(jumpJoyElement.GetString(), true, out JoyButton parsedJumpJoy))
+                if (Enum.TryParse(startElement.GetString(), true, out Key parsedStart))
                 {
-                    JumpJoyButton = parsedJumpJoy;
-                }
-            }
-
-            if (root.TryGetProperty("monkey_joy_button", out JsonElement monkeyJoyElement))
-            {
-                if (Enum.TryParse(monkeyJoyElement.GetString(), true, out JoyButton parsedMonkeyJoy))
-                {
-                    MonkeyJoyButton = parsedMonkeyJoy;
-                }
-            }
-
-            if (root.TryGetProperty("pig_joy_button", out JsonElement pigJoyElement))
-            {
-                if (Enum.TryParse(pigJoyElement.GetString(), true, out JoyButton parsedPigJoy))
-                {
-                    PigJoyButton = parsedPigJoy;
-                }
-            }
-
-            if (root.TryGetProperty("pause_joy_button", out JsonElement pauseJoyElement))
-            {
-                if (Enum.TryParse(pauseJoyElement.GetString(), true, out JoyButton parsedPauseJoy))
-                {
-                    PauseJoyButton = parsedPauseJoy;
-                }
-            }
-
-            if (root.TryGetProperty("store_joy_button", out JsonElement storeJoyElement))
-            {
-                if (Enum.TryParse(storeJoyElement.GetString(), true, out JoyButton parsedStoreJoy))
-                {
-                    StoreJoyButton = parsedStoreJoy;
+                    StartKey = parsedStart;
                 }
             }
 
@@ -676,11 +600,7 @@ public sealed class InputBindingConfig
                 pause_key = PauseKey.ToString(),
                 store_key = StoreKey.ToString(),
                 settings_key = SettingsKey.ToString(),
-                jump_joy_button = JumpJoyButton.ToString(),
-                monkey_joy_button = MonkeyJoyButton.ToString(),
-                pig_joy_button = PigJoyButton.ToString(),
-                pause_joy_button = PauseJoyButton.ToString(),
-                store_joy_button = StoreJoyButton.ToString(),
+                start_key = StartKey.ToString(),
                 alternate_jump_keys = altStrings,
                 display_mode = DisplayMode.ToString(),
                 resolution_width = ResolutionWidth,

@@ -244,7 +244,7 @@ public class LevelManager
 
     private void LoadMetadata()
     {
-        string pPath = ProjectSettings.GlobalizePath("res://assets/Areas.kfab");
+        string pPath = "res://assets/Areas.kfab";
         object parsed = PlistParser.Parse(pPath);
         if (parsed is not Dictionary<string, object> root)
         {
@@ -321,8 +321,8 @@ public class LevelManager
 
     public List<LevelItem> ParseAreaFile(string relPath)
     {
-        string globalPath = ProjectSettings.GlobalizePath($"res://assets/{relPath}");
-        object parsed = PlistParser.Parse(globalPath);
+        string resPath = $"res://assets/{relPath}";
+        object parsed = PlistParser.Parse(resPath);
         if (parsed is not Dictionary<string, object> root)
         {
             return new List<LevelItem>();
@@ -359,8 +359,8 @@ public class LevelManager
                 continue;
             }
 
-            string pGlobal = ProjectSettings.GlobalizePath($"res://assets/{prefabFn}");
-            object pParsed = PlistParser.Parse(pGlobal);
+            string pRes = $"res://assets/{prefabFn}";
+            object pParsed = PlistParser.Parse(pRes);
             if (pParsed is not Dictionary<string, object> pRoot)
             {
                 continue;
@@ -660,8 +660,8 @@ public class LevelManager
                 }
                 if (!string.IsNullOrEmpty(explFn))
                 {
-                    string explGlobal = ProjectSettings.GlobalizePath($"res://assets/{explFn}");
-                    object eParsed = PlistParser.Parse(explGlobal);
+                    string explRes = $"res://assets/{explFn}";
+                    object eParsed = PlistParser.Parse(explRes);
                     if (eParsed is Dictionary<string, object> eRoot && eRoot.TryGetValue("children", out object ecObj) && ecObj is List<object> ecList)
                     {
                         foreach (object ecItem in ecList)

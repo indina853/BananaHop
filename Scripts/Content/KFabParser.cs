@@ -113,13 +113,7 @@ public static class KFabParser
 {
     public static KFabNode Parse(string filePath)
     {
-        string globalPath = ProjectSettings.GlobalizePath(filePath);
-        if (!File.Exists(globalPath))
-        {
-            return null;
-        }
-
-        object parsed = PlistParser.Parse(globalPath);
+        object parsed = PlistParser.Parse(filePath);
         if (parsed is Dictionary<string, object> root)
         {
             return ParseNode(root);

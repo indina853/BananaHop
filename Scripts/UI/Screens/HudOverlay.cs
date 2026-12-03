@@ -8,7 +8,7 @@ public sealed class HudOverlay : IUiScreen
 
     private int _cachedScore = -1;
     private int _cachedScoreFontSz = -1;
-    private string _cachedScoreStr = "SCORE: 0";
+    private string _cachedScoreStr = string.Empty;
     private Vector2 _cachedScoreSz;
 
     private int _cachedCoins = -1;
@@ -39,7 +39,7 @@ public sealed class HudOverlay : IUiScreen
             return;
         }
 
-        if (input.Pointer.JustPressed)
+        if (input.Pointer.JustPressed && context.HybridTouchOverlay)
         {
             if (_pauseBtnRect.HasPoint(input.Pointer.Position))
             {
@@ -56,10 +56,13 @@ public sealed class HudOverlay : IUiScreen
         float pauseSz = 84.0f * uiScale;
         _pauseBtnRect = new Rect2(safe.Position.X, safe.Position.Y, pauseSz, pauseSz);
 
-        Texture2D pauseSpr = context.Assets.GetTexture("pause_btn.png", "menus/ui_sprite_sheet.kss");
-        if (pauseSpr != null)
+        if (context.HybridTouchOverlay)
         {
-            canvas.DrawTextureRect(pauseSpr, _pauseBtnRect, false);
+            Texture2D pauseSpr = context.Assets.GetTexture("pause_btn.png", "menus/ui_sprite_sheet.kss");
+            if (pauseSpr != null)
+            {
+                canvas.DrawTextureRect(pauseSpr, _pauseBtnRect, false);
+            }
         }
 
         Texture2D coinSpr = context.Assets.GetTexture("coins_collected_icon.png", "menus/ui_sprite_sheet.kss")
@@ -120,7 +123,7 @@ public sealed class HudOverlay : IUiScreen
         {
             _cachedScore = context.Session.Score;
             _cachedScoreFontSz = scoreFontSz;
-            _cachedScoreStr = $"SCORE: {_cachedScore}";
+            _cachedScoreStr = $"{GlyphDictionary.GetStatLabel("SCORE_UPPER")}{_cachedScore}";
             _cachedScoreSz = hvdBig.GetStringSize(_cachedScoreStr, HorizontalAlignment.Left, -1.0f, scoreFontSz);
         }
         canvas.DrawString(hvdBig, new Vector2(safe.End.X - _cachedScoreSz.X, safe.Position.Y + 46.0f * uiScale), _cachedScoreStr, HorizontalAlignment.Left, -1.0f, scoreFontSz, Colors.White);
@@ -149,8 +152,9 @@ public sealed class HudOverlay : IUiScreen
             canvas.DrawRect(new Rect2(barX, barY, barMaxW, barH), Colors.White, false, 2.5f * uiScale);
 
             int boostFontSz = Mathf.Max(14, Mathf.RoundToInt(26.0f * uiScale));
-            Vector2 bSz = hvdSmall.GetStringSize("BOOST!", HorizontalAlignment.Left, -1.0f, boostFontSz);
-            canvas.DrawString(hvdSmall, new Vector2(safe.Position.X + (safe.Size.X - bSz.X) * 0.5f, barY + barH + 28.0f * uiScale), "BOOST!", HorizontalAlignment.Left, -1.0f, boostFontSz, Colors.White);
+            string boostLabel = GlyphDictionary.GetTitle("BOOST");
+            Vector2 bSz = hvdSmall.GetStringSize(boostLabel, HorizontalAlignment.Left, -1.0f, boostFontSz);
+            canvas.DrawString(hvdSmall, new Vector2(safe.Position.X + (safe.Size.X - bSz.X) * 0.5f, barY + barH + 28.0f * uiScale), boostLabel, HorizontalAlignment.Left, -1.0f, boostFontSz, Colors.White);
         }
     }
 }

@@ -21,9 +21,6 @@ public sealed class MainMenuScreen : IUiScreen
 
     private string _cachedBindText = string.Empty;
 
-    private Key _cachedHintKey = Key.None;
-    private string _cachedHintText = string.Empty;
-
     public void Enter(UiContext context)
     {
     }
@@ -38,9 +35,27 @@ public sealed class MainMenuScreen : IUiScreen
 
     public void HandleInput(VirtualInputManager input, UiContext context)
     {
+        if (input.JustPressed(VirtualAction.Start))
+        {
+            context.OpenSettings?.Invoke();
+            return;
+        }
+
         if (input.JustPressed(VirtualAction.Confirm))
         {
             context.StartGame?.Invoke();
+            return;
+        }
+
+        if (input.JustPressed(VirtualAction.OpenSettings))
+        {
+            context.OpenSettings?.Invoke();
+            return;
+        }
+
+        if (input.JustPressed(VirtualAction.ActionAuxiliary))
+        {
+            context.OpenStore?.Invoke();
             return;
         }
 
@@ -146,14 +161,14 @@ public sealed class MainMenuScreen : IUiScreen
 
         float cx = vpW * 0.5f;
         int titleSz = Mathf.Max(24, Mathf.RoundToInt(88.0f * uiScale));
-        string title = "BABY MONKEY";
+        string title = GlyphDictionary.GetTitle("MAIN_TITLE");
         Vector2 t1Sz = hvdBig.GetStringSize(title, HorizontalAlignment.Left, -1.0f, titleSz);
         float titleY = safe.Position.Y + 84.0f * uiScale;
         canvas.DrawString(hvdBig, new Vector2(cx - t1Sz.X * 0.5f + 3.0f * uiScale, titleY + 3.0f * uiScale), title, HorizontalAlignment.Left, -1.0f, titleSz, new Color(0.0f, 0.0f, 0.0f, 0.55f));
         canvas.DrawString(hvdBig, new Vector2(cx - t1Sz.X * 0.5f, titleY), title, HorizontalAlignment.Left, -1.0f, titleSz, Colors.White);
 
         int subSz = Mathf.Max(16, Mathf.RoundToInt(40.0f * uiScale));
-        string sub = "Riding Backwards On A Pig";
+        string sub = GlyphDictionary.GetTitle("MAIN_SUBTITLE");
         Vector2 t2Sz = hvdBig.GetStringSize(sub, HorizontalAlignment.Left, -1.0f, subSz);
         float subY = titleY + 62.0f * uiScale;
         canvas.DrawString(hvdBig, new Vector2(cx - t2Sz.X * 0.5f + 2.0f * uiScale, subY + 2.0f * uiScale), sub, HorizontalAlignment.Left, -1.0f, subSz, new Color(0.0f, 0.0f, 0.0f, 0.55f));
@@ -166,7 +181,7 @@ public sealed class MainMenuScreen : IUiScreen
             {
                 _cachedHighScore = context.Session.HighScore;
                 _cachedHighScoreFontSz = hsFontSz;
-                _cachedHighScoreStr = $"BEST SCORE: {_cachedHighScore}";
+                _cachedHighScoreStr = $"{GlyphDictionary.GetStatLabel("BEST")}{_cachedHighScore}";
                 _cachedHighScoreSz = hvdMed.GetStringSize(_cachedHighScoreStr, HorizontalAlignment.Left, -1.0f, hsFontSz);
             }
             canvas.DrawString(hvdMed, new Vector2(safe.End.X - _cachedHighScoreSz.X, safe.Position.Y + 36.0f * uiScale), _cachedHighScoreStr, HorizontalAlignment.Left, -1.0f, hsFontSz, Colors.White);
@@ -188,14 +203,15 @@ public sealed class MainMenuScreen : IUiScreen
         canvas.DrawString(hvdMed, new Vector2(safe.Position.X + 56.0f * uiScale, safe.Position.Y + 88.0f * uiScale), _cachedMenuWingsStr, HorizontalAlignment.Left, -1.0f, menuStatSz, Colors.White);
 
         int storeLblSz = Mathf.Max(14, Mathf.RoundToInt(28.0f * uiScale));
-        Vector2 stSz = hvdBig.GetStringSize("STORE", HorizontalAlignment.Left, -1.0f, storeLblSz);
-        UiDrawingUtils.DrawShadowedString(canvas, hvdBig, new Vector2(_storeBtnRect.Position.X + (_storeBtnRect.Size.X - stSz.X) * 0.5f, _storeBtnRect.End.Y + 32.0f * uiScale), "STORE", storeLblSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.65f);
+        string storeTitle = GlyphDictionary.GetTitle("STORE");
+        Vector2 stSz = hvdBig.GetStringSize(storeTitle, HorizontalAlignment.Left, -1.0f, storeLblSz);
+        UiDrawingUtils.DrawShadowedString(canvas, hvdBig, new Vector2(_storeBtnRect.Position.X + (_storeBtnRect.Size.X - stSz.X) * 0.5f, _storeBtnRect.End.Y + 32.0f * uiScale), storeTitle, storeLblSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.65f);
 
-        Vector2 optSz = hvdBig.GetStringSize("SETTINGS", HorizontalAlignment.Left, -1.0f, storeLblSz);
-        UiDrawingUtils.DrawShadowedString(canvas, hvdBig, new Vector2(_settingsBtnRect.Position.X + (_settingsBtnRect.Size.X - optSz.X) * 0.5f, _settingsBtnRect.End.Y + 32.0f * uiScale), "SETTINGS", storeLblSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.65f);
+        string settingsTitle = GlyphDictionary.GetTitle("SETTINGS");
+        Vector2 optSz = hvdBig.GetStringSize(settingsTitle, HorizontalAlignment.Left, -1.0f, storeLblSz);
+        UiDrawingUtils.DrawShadowedString(canvas, hvdBig, new Vector2(_settingsBtnRect.Position.X + (_settingsBtnRect.Size.X - optSz.X) * 0.5f, _settingsBtnRect.End.Y + 32.0f * uiScale), settingsTitle, storeLblSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.65f);
 
-        Key primaryKey = context.Config != null ? context.Config.PrimaryJumpKey : Key.Space;
-        _cachedBindText = $"JUMP KEY: [{context.Config?.GetPrimaryJumpKeyName() ?? "SPACE"}]";
+        _cachedBindText = GlyphDictionary.GetActionInstruction("JUMP_BIND", context.ActiveDevice, context.Config);
 
         int bindFontSz = Mathf.Max(16, Mathf.RoundToInt(28.0f * uiScale));
         Vector2 bSz = hvdBig.GetStringSize(_cachedBindText, HorizontalAlignment.Left, -1.0f, bindFontSz);
@@ -212,14 +228,9 @@ public sealed class MainMenuScreen : IUiScreen
 
         UiDrawingUtils.DrawCartoonButton(canvas, _keybindBtnRect, _cachedBindText, keyHov, hvdBig, bindFontSz, uiScale, btnBg, btnBorder, textCol);
 
-        if (primaryKey != _cachedHintKey || string.IsNullOrEmpty(_cachedHintText))
-        {
-            _cachedHintKey = primaryKey;
-            _cachedHintText = $"[A]/[Left]: Monkey   |   [D]/[Right]: Pig   |   [{context.Config?.GetPrimaryJumpKeyName() ?? "SPACE"}]/Click: Smart Jump   |   [S] Store   |   [O] Settings   |   [G] Graphics";
-        }
-
+        string hintText = GlyphDictionary.GetMenuPrompt(context.ActiveDevice, context.Config);
         int hintFontSz = Mathf.Max(12, Mathf.RoundToInt(17.0f * uiScale));
-        Vector2 hSz = hvdBig.GetStringSize(_cachedHintText, HorizontalAlignment.Left, -1.0f, hintFontSz);
-        UiDrawingUtils.DrawShadowedString(canvas, hvdBig, new Vector2(cx - hSz.X * 0.5f, hintY), _cachedHintText, hintFontSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.72f);
+        Vector2 hSz = hvdBig.GetStringSize(hintText, HorizontalAlignment.Left, -1.0f, hintFontSz);
+        UiDrawingUtils.DrawShadowedString(canvas, hvdBig, new Vector2(cx - hSz.X * 0.5f, hintY), hintText, hintFontSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.72f);
     }
 }
