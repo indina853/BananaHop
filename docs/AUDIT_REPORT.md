@@ -461,8 +461,7 @@ Deliberate omissions, with rationale:
 | 2 | **P1** | Leaderboard / Account screens unreachable | Decide: re-enable launchers or remove the surface (§4.1) |
 | 3 | **P2** | Duplicated `Scripts/UI/` screen subsystem (112 KB, unreachable) | Decide architecture direction, then delete one path (§4.2) |
 | 4 | **P3** | `Fsm`, `BehaviorTree`, `AssetCatalog`, `Tools/*` have zero references | Decide keep-as-tooling vs. delete (§4.3) |
-| 5 | **P3** | 319 `*~` backup files inside `assets/` are untracked and are being packaged into the `.pck` | Decide whether to purge them and add a `*~` ignore rule |
-| 6 | **P3** | `README.md` documents `play.bat`, `docs/audit/` and `docs/legacy/` artefacts that are not present in the tree | Documentation refresh |
+| 5 | **P3** | 319 `*~` backup files are now ignored by `.gitignore` but still exist on disk, so they are still packaged into the `.pck` | Delete them from disk before the final export |
 
 ---
 

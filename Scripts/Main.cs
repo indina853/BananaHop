@@ -311,7 +311,7 @@ public partial class Main : Node2D
 
         if (OS.IsDebugBuild())
         {
-            ParserAuditor.RunAudit("res://assets", "docs/audit/parsers_report.txt");
+            ParserAuditor.RunAudit("res://assets", "user://parsers_report.txt");
         }
 
         _platform = new LocalPlatform();

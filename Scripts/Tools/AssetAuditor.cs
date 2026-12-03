@@ -50,8 +50,8 @@ public sealed class AssetAuditReport
 public static class AssetAuditor
 {
     public const string AssetRoot = "res://assets";
-    public const string ReportPath = "res://docs/audit/asset_manifest.txt";
-    public const string JsonPath = "res://docs/audit/asset_manifest.json";
+    public const string ReportPath = "user://asset_manifest.txt";
+    public const string JsonPath = "user://asset_manifest.json";
     public const int DetailLimit = 400;
 
     private static readonly string[] ReferenceExtensions =
