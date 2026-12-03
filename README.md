@@ -4,10 +4,6 @@
 
 No emulator, no original engine binary, no external dependencies. One executable, one folder, no installation.
 
-<p align="center">
-  <a href="https://buymeacoffee.com/indina853"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="48"></a>
-</p>
-
 ---
 
 ## Objective
@@ -108,10 +104,3 @@ This port exists because of the people who made the original. Everything here is
 - Original content is included solely for archival preservation and interoperability research.
 - Provided as-is, without warranty. No commercial use is granted by this repository.
 - Rights holders may request removal of specific content from the repository owner.
-
----
-
-<p align="center">
-  <sub>If this was worth something to you, you can keep the preservation work going:</sub><br>
-  <a href="https://buymeacoffee.com/indina853"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="42"></a>
-</p>
