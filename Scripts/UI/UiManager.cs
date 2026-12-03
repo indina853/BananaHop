@@ -20,18 +20,24 @@ public sealed class UiManager
         AssetManager assets,
         InputBindingConfig config,
         GameSession session,
-        Hero hero)
+        Hero hero,
+        InputDeviceTracker tracker = null)
     {
         _context.Assets = assets;
         _context.Config = config;
         _context.Session = session;
         _context.Hero = hero;
+        _context.DeviceTracker = tracker;
+        if (tracker != null)
+        {
+            _context.ActiveDevice = tracker.CurrentDevice;
+        }
     }
 
     public void SetState(GameState state)
     {
         _context.CurrentState = state;
-        IUiScreen nextScreen = null;
+        IUiScreen nextScreen;
 
         switch (state)
         {
@@ -80,6 +86,12 @@ public sealed class UiManager
 
     public void Update(float delta, Vector2 viewportSize, Rect2 safeRect, Vector2 pointerPosition)
     {
+        if (_context.DeviceTracker != null)
+        {
+            _context.DeviceTracker.PollActiveDevices();
+            _context.ActiveDevice = _context.DeviceTracker.CurrentDevice;
+        }
+
         _context.DeltaTime = delta;
         _context.ViewportSize = viewportSize;
         _context.SafeRect = safeRect;
@@ -95,6 +107,11 @@ public sealed class UiManager
 
     public void HandleInput(VirtualInputManager input)
     {
+        if (_context.DeviceTracker != null)
+        {
+            _context.ActiveDevice = _context.DeviceTracker.CurrentDevice;
+        }
+
         if (_context.CurrentState == GameState.Playing)
         {
             _hud.HandleInput(input, _context);
@@ -107,6 +124,12 @@ public sealed class UiManager
 
     public void DrawSprites(CanvasItem canvas)
     {
+        if (_context.DeviceTracker != null)
+        {
+            _context.DeviceTracker.PollActiveDevices();
+            _context.ActiveDevice = _context.DeviceTracker.CurrentDevice;
+        }
+
         if (_context.CurrentState == GameState.Playing || _context.CurrentState == GameState.Paused)
         {
             _hud.DrawSprites(canvas, _context);
@@ -116,6 +139,12 @@ public sealed class UiManager
 
     public void DrawText(CanvasItem canvas)
     {
+        if (_context.DeviceTracker != null)
+        {
+            _context.DeviceTracker.PollActiveDevices();
+            _context.ActiveDevice = _context.DeviceTracker.CurrentDevice;
+        }
+
         if (_context.CurrentState == GameState.Playing || _context.CurrentState == GameState.Paused)
         {
             _hud.DrawText(canvas, _context);

@@ -21,7 +21,7 @@ public static class TextureUpscaler
         string ext = Path.GetExtension(resPath);
         if (ext.Equals(".png", StringComparison.OrdinalIgnoreCase))
         {
-            return resPath.Substring(0, resPath.Length - ext.Length) + HighQualitySuffix + ".png";
+            return string.Concat(resPath.AsSpan(0, resPath.Length - ext.Length), HighQualitySuffix, ".png");
         }
         return resPath;
     }

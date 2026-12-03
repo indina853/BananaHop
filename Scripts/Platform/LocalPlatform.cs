@@ -63,8 +63,7 @@ public sealed class LocalPlatform : IPlatformServices
 
         try
         {
-            using SHA256 sha = SHA256.Create();
-            byte[] hash = sha.ComputeHash(data);
+            byte[] hash = SHA256.HashData(data);
             byte[] package = new byte[hash.Length + data.Length];
             Buffer.BlockCopy(hash, 0, package, 0, hash.Length);
             Buffer.BlockCopy(data, 0, package, hash.Length, data.Length);
@@ -100,8 +99,7 @@ public sealed class LocalPlatform : IPlatformServices
             Buffer.BlockCopy(package, 0, storedHash, 0, 32);
             Buffer.BlockCopy(package, 32, data, 0, data.Length);
 
-            using SHA256 sha = SHA256.Create();
-            byte[] computedHash = sha.ComputeHash(data);
+            byte[] computedHash = SHA256.HashData(data);
 
             for (int i = 0; i < 32; i++)
             {

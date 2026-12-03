@@ -19,7 +19,7 @@ public class SpriteFrameData
     public bool Rotated;
 }
 
-public class SpriteSheet
+public partial class SpriteSheet
 {
     private readonly Dictionary<string, SpriteFrameData> _frames = new Dictionary<string, SpriteFrameData>(StringComparer.OrdinalIgnoreCase);
 
@@ -251,7 +251,7 @@ public class SpriteSheet
             return list;
         }
 
-        MatchCollection matches = Regex.Matches(s, @"[-+]?\d*\.?\d+");
+        MatchCollection matches = FloatPattern().Matches(s);
         foreach (Match m in matches)
         {
             if (float.TryParse(m.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out float val))
@@ -261,6 +261,9 @@ public class SpriteSheet
         }
         return list;
     }
+
+    [GeneratedRegex(@"[-+]?\d*\.?\d+")]
+    private static partial Regex FloatPattern();
 
     private static Vector2I ParseSizeI(string s)
     {

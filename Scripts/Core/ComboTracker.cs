@@ -71,7 +71,7 @@ public sealed class ComboTracker
         return Mathf.RoundToInt(rawScore * Multiplier);
     }
 
-    private static int GetTierIndex(int count)
+    public static int GetTierIndex(int count)
     {
         if (count >= 25) return 5;
         if (count >= 15) return 4;

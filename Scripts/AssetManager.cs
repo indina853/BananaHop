@@ -23,6 +23,8 @@ public class AssetManager
     private readonly Node _rootNode;
     private readonly RandomNumberGenerator _audioRng = new RandomNumberGenerator();
     private bool _musicLooping = true;
+    private float _pausedMusicPosition;
+    private readonly bool[] _sfxPaused = new bool[16];
 
     public IReadOnlyDictionary<string, SpriteSheet> SpriteSheets => _sheets;
     public IReadOnlyDictionary<string, Font> Fonts => _fonts;
@@ -57,8 +59,13 @@ public class AssetManager
     private void DiscoverAllAssets()
     {
         string assetsDir = ProjectSettings.GlobalizePath("res://assets");
-        if (!Directory.Exists(assetsDir))
+        if (string.IsNullOrEmpty(assetsDir) || !Directory.Exists(assetsDir))
         {
+            GameLog.Error(
+                "AssetManager",
+                "res://assets is not reachable through the filesystem. Asset discovery requires loose files; " +
+                "a packed (.pck) build cannot enumerate assets this way. The build will start with no fonts, " +
+                "audio or sprite atlases.");
             return;
         }
 
@@ -69,6 +76,26 @@ public class AssetManager
         DiscoverScenes(assetsDir);
         DiscoverParticles(assetsDir);
         DiscoverAnimations(assetsDir);
+    }
+
+    private static string _projectRootCache;
+
+    private static string ProjectRoot()
+    {
+        if (_projectRootCache == null)
+        {
+            string root = ProjectSettings.GlobalizePath("res://");
+            if (string.IsNullOrEmpty(root))
+            {
+                root = OS.GetExecutablePath().GetBaseDir();
+            }
+            if (string.IsNullOrEmpty(root))
+            {
+                root = Directory.GetCurrentDirectory();
+            }
+            _projectRootCache = root;
+        }
+        return _projectRootCache;
     }
 
     private void DiscoverSpriteSheets(string baseDir)
@@ -105,7 +132,7 @@ public class AssetManager
             {
                 try
                 {
-                    string resPath = "res://" + Path.GetRelativePath(ProjectSettings.GlobalizePath("res://"), fontPath).Replace('\\', '/');
+                    string resPath = "res://" + Path.GetRelativePath(ProjectRoot(), fontPath).Replace('\\', '/');
                     if (ResourceLoader.Exists(resPath))
                     {
                         Font font = GD.Load<Font>(resPath);
@@ -146,7 +173,7 @@ public class AssetManager
             {
                 try
                 {
-                    string resPath = "res://" + Path.GetRelativePath(ProjectSettings.GlobalizePath("res://"), file).Replace('\\', '/');
+                    string resPath = "res://" + Path.GetRelativePath(ProjectRoot(), file).Replace('\\', '/');
                     if (ResourceLoader.Exists(resPath))
                     {
                         AudioStream stream = GD.Load<AudioStream>(resPath);
@@ -438,6 +465,8 @@ public class AssetManager
                 player.Stream = stream;
                 player.PitchScale = pitch;
                 player.VolumeDb = vol;
+                player.StreamPaused = false;
+                _sfxPaused[i] = false;
                 player.Play();
                 return;
             }
@@ -445,11 +474,14 @@ public class AssetManager
 
         if (_soundPlayers.Count > 0)
         {
-            AudioStreamPlayer fallbackPlayer = _soundPlayers[_soundPlayerIndex % _soundPlayers.Count];
+            int index = _soundPlayerIndex % _soundPlayers.Count;
+            AudioStreamPlayer fallbackPlayer = _soundPlayers[index];
             _soundPlayerIndex++;
             fallbackPlayer.Stream = stream;
             fallbackPlayer.PitchScale = pitch;
             fallbackPlayer.VolumeDb = vol;
+            fallbackPlayer.StreamPaused = false;
+            _sfxPaused[index] = false;
             fallbackPlayer.Play();
         }
     }
@@ -484,6 +516,8 @@ public class AssetManager
                 player.Stream = stream;
                 player.PitchScale = pitch;
                 player.VolumeDb = attenDb;
+                player.StreamPaused = false;
+                _sfxPaused[i] = false;
                 player.Play();
                 return;
             }
@@ -491,11 +525,14 @@ public class AssetManager
 
         if (_soundPlayers.Count > 0)
         {
-            AudioStreamPlayer fallbackPlayer = _soundPlayers[_soundPlayerIndex % _soundPlayers.Count];
+            int index = _soundPlayerIndex % _soundPlayers.Count;
+            AudioStreamPlayer fallbackPlayer = _soundPlayers[index];
             _soundPlayerIndex++;
             fallbackPlayer.Stream = stream;
             fallbackPlayer.PitchScale = pitch;
             fallbackPlayer.VolumeDb = attenDb;
+            fallbackPlayer.StreamPaused = false;
+            _sfxPaused[index] = false;
             fallbackPlayer.Play();
         }
     }
@@ -531,9 +568,74 @@ public class AssetManager
         }
     }
 
+    public bool IsMusicPaused => _musicPlayer.StreamPaused;
+
+    public void PauseMusic()
+    {
+        if (_musicPlayer.Stream == null || _musicPlayer.StreamPaused)
+        {
+            return;
+        }
+
+        if (_musicPlayer.Playing)
+        {
+            _pausedMusicPosition = _musicPlayer.GetPlaybackPosition();
+            _musicPlayer.StreamPaused = true;
+        }
+    }
+
+    public void ResumeMusic()
+    {
+        if (_musicPlayer.Stream == null)
+        {
+            return;
+        }
+
+        if (_musicPlayer.StreamPaused)
+        {
+            _musicPlayer.StreamPaused = false;
+        }
+
+        if (!_musicPlayer.Playing)
+        {
+            _musicPlayer.Play(_pausedMusicPosition);
+        }
+    }
+
+    public void PauseAllAudio()
+    {
+        PauseMusic();
+
+        for (int i = 0; i < _soundPlayers.Count; i++)
+        {
+            AudioStreamPlayer player = _soundPlayers[i];
+            if (player.Playing && !player.StreamPaused)
+            {
+                player.StreamPaused = true;
+                _sfxPaused[i] = true;
+            }
+        }
+    }
+
+    public void ResumeAllAudio()
+    {
+        for (int i = 0; i < _soundPlayers.Count; i++)
+        {
+            if (_sfxPaused[i])
+            {
+                _soundPlayers[i].StreamPaused = false;
+                _sfxPaused[i] = false;
+            }
+        }
+
+        ResumeMusic();
+    }
+
     public void StopMusic()
     {
         _musicLooping = false;
+        _pausedMusicPosition = 0.0f;
+        _musicPlayer.StreamPaused = false;
         _musicPlayer.Stop();
     }
 
@@ -543,6 +645,7 @@ public class AssetManager
         for (int i = 0; i < _soundPlayers.Count; i++)
         {
             _soundPlayers[i].Stop();
+            _sfxPaused[i] = false;
         }
     }
 }

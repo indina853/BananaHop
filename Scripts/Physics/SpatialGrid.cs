@@ -4,20 +4,13 @@ using Godot;
 
 namespace BabyMonkey;
 
-public struct RaycastHit2D
-{
-    public bool Hit;
-    public Vector2 Point;
-    public float Distance;
-    public LevelItem Item;
-}
-
 public sealed class SpatialGrid
 {
     private const float CellSize = 120.0f;
     private const int MaxCells = 128;
     private readonly List<LevelItem>[] _cells = new List<LevelItem>[MaxCells];
     private readonly List<Rect2>[] _cellBoxes = new List<Rect2>[MaxCells];
+    private readonly HashSet<LevelItem> _queryScratch = new HashSet<LevelItem>();
 
     public SpatialGrid()
     {
@@ -78,56 +71,24 @@ public sealed class SpatialGrid
         int minCell = GetCellIndex(queryBox.Position.X);
         int maxCell = GetCellIndex(queryBox.Position.X + queryBox.Size.X);
 
+        _queryScratch.Clear();
+        for (int i = 0; i < outResults.Count; i++)
+        {
+            _queryScratch.Add(outResults[i]);
+        }
+
         for (int c = minCell; c <= maxCell; c++)
         {
             List<LevelItem> cellItems = _cells[c];
             List<Rect2> cellBoxes = _cellBoxes[c];
             for (int i = 0; i < cellItems.Count; i++)
             {
-                if (queryBox.Intersects(cellBoxes[i]))
+                if (queryBox.Intersects(cellBoxes[i]) && _queryScratch.Add(cellItems[i]))
                 {
-                    LevelItem item = cellItems[i];
-                    if (!outResults.Contains(item))
-                    {
-                        outResults.Add(item);
-                    }
+                    outResults.Add(cellItems[i]);
                 }
             }
         }
-    }
-
-    public bool Raycast(Vector2 origin, Vector2 direction, float maxDistance, out RaycastHit2D hit)
-    {
-        hit = default;
-        Vector2 normDir = direction.Normalized();
-        float stepSize = CellSize * 0.5f;
-        float traveled = 0.0f;
-
-        while (traveled <= maxDistance)
-        {
-            Vector2 samplePoint = origin + normDir * traveled;
-            int cellIdx = GetCellIndex(samplePoint.X);
-
-            List<LevelItem> cellItems = _cells[cellIdx];
-            List<Rect2> cellBoxes = _cellBoxes[cellIdx];
-
-            for (int i = 0; i < cellItems.Count; i++)
-            {
-                Rect2 box = cellBoxes[i];
-                if (box.HasPoint(samplePoint))
-                {
-                    hit.Hit = true;
-                    hit.Point = samplePoint;
-                    hit.Distance = traveled;
-                    hit.Item = cellItems[i];
-                    return true;
-                }
-            }
-
-            traveled += stepSize;
-        }
-
-        return false;
     }
 
     public static bool CheckContinuousCollision(Rect2 prevBox, Rect2 currBox, Rect2 obstacle)
@@ -200,9 +161,7 @@ public sealed class SpatialGrid
 
         if (near > far)
         {
-            float tmp = near;
-            near = far;
-            far = tmp;
+            (near, far) = (far, near);
         }
 
         t0 = Mathf.Max(t0, near);

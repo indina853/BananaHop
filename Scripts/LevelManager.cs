@@ -511,7 +511,7 @@ public class LevelManager
 
                 if (!string.IsNullOrEmpty(sheet) && sheet.EndsWith(".plist", StringComparison.OrdinalIgnoreCase))
                 {
-                    sheet = sheet.Substring(0, sheet.Length - 6) + ".kss";
+                    sheet = string.Concat(sheet.AsSpan(0, sheet.Length - 6), ".kss");
                 }
                 if (string.IsNullOrEmpty(sheet) && (lowerPfn.Contains("gem") || lowerPfn.Contains("diamond") || lowerPfn.Contains("pepper")))
                 {
@@ -843,7 +843,7 @@ public class LevelManager
         inst.WorldY = item.Y;
         inst.Frame = item.Frame;
         inst.Sheet = item.Sheet;
-        inst.IsObstacle = forceNonObstacle ? false : item.IsObstacle;
+        inst.IsObstacle = !forceNonObstacle && item.IsObstacle;
         inst.IsPickup = item.IsPickup;
         inst.IsTerrain = item.IsTerrain;
         inst.PickupType = item.PickupType;
@@ -1238,16 +1238,17 @@ public class LevelManager
 
             Vector2 sz = spr.DrawSize;
             float ty = GroundY - 16.0f;
+            Vector2 terDrawSz = new Vector2(sz.X + 1.0f, sz.Y);
             if (ter.ScaleX < 0)
             {
                 Transform2D xform = new Transform2D(0.0f, new Vector2(ter.ScaleX, 1.0f), 0.0f, new Vector2(tx, ty));
                 canvas.DrawSetTransformMatrix(xform);
-                canvas.DrawTextureRect(spr.Texture, new Rect2(new Vector2(-sz.X * 0.5f, 0.0f), sz), false);
+                canvas.DrawTextureRect(spr.Texture, new Rect2(new Vector2(-sz.X * 0.5f, 0.0f), terDrawSz), false);
                 canvas.DrawSetTransformMatrix(Transform2D.Identity);
             }
             else
             {
-                canvas.DrawTextureRect(spr.Texture, new Rect2(new Vector2(tx - sz.X * 0.5f, ty), sz), false);
+                canvas.DrawTextureRect(spr.Texture, new Rect2(new Vector2(tx - sz.X * 0.5f, ty), terDrawSz), false);
             }
         }
 

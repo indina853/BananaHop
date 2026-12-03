@@ -152,25 +152,31 @@ public sealed class AccountManager
         return true;
     }
 
-    public bool LoginWithGoogle(string googleEmail, string displayName, out string error)
+    public bool LoginWithOAuth(AuthProvider provider, string email, string displayName, out string error)
     {
         error = "";
-        string trimmedEmail = googleEmail?.Trim() ?? "";
-        if (string.IsNullOrEmpty(trimmedEmail))
+        string trimmedEmail = email?.Trim() ?? "";
+        string trimmedName = displayName?.Trim() ?? "";
+
+        if (string.IsNullOrEmpty(trimmedEmail) || !trimmedEmail.Contains('@') || !trimmedEmail.Contains('.'))
         {
-            trimmedEmail = "player@gmail.com";
+            error = "Invalid account email address.";
+            return false;
         }
 
-        string name = string.IsNullOrEmpty(displayName) ? trimmedEmail.Split('@')[0] : displayName.Trim();
+        if (string.IsNullOrEmpty(trimmedName))
+        {
+            trimmedName = trimmedEmail.Split('@')[0];
+        }
 
         if (!_accounts.TryGetValue(trimmedEmail, out UserAccount account))
         {
             account = new UserAccount
             {
-                Id = "google_" + Guid.NewGuid().ToString("N")[..12],
+                Id = Guid.NewGuid().ToString("N"),
                 Email = trimmedEmail,
-                DisplayName = name,
-                Provider = AuthProvider.Google
+                DisplayName = trimmedName,
+                Provider = provider
             };
             _accounts[trimmedEmail] = account;
             SaveAccounts();
@@ -181,28 +187,84 @@ public sealed class AccountManager
         return true;
     }
 
-    public bool LoginWithApple(string appleId, string displayName, out string error)
+    public bool UpdateDisplayName(string newName, out string error)
     {
         error = "";
-        string id = string.IsNullOrEmpty(appleId) ? "apple.user@icloud.com" : appleId.Trim();
-        string name = string.IsNullOrEmpty(displayName) ? "Apple Rider" : displayName.Trim();
-
-        if (!_accounts.TryGetValue(id, out UserAccount account))
+        string trimmed = newName?.Trim() ?? "";
+        if (string.IsNullOrEmpty(trimmed))
         {
-            account = new UserAccount
-            {
-                Id = "apple_" + Guid.NewGuid().ToString("N")[..12],
-                Email = id,
-                DisplayName = name,
-                Provider = AuthProvider.Apple
-            };
-            _accounts[id] = account;
-            SaveAccounts();
+            error = "Display name cannot be empty.";
+            return false;
+        }
+        if (trimmed.Length > 20)
+        {
+            error = "Display name cannot exceed 20 characters.";
+            return false;
         }
 
-        CurrentUser = account;
-        SaveActiveSession();
-        return true;
+        if (CurrentUser != null)
+        {
+            CurrentUser.DisplayName = trimmed;
+            if (!string.IsNullOrEmpty(CurrentUser.Email) && _accounts.ContainsKey(CurrentUser.Email))
+            {
+                _accounts[CurrentUser.Email] = CurrentUser;
+                SaveAccounts();
+            }
+            SaveActiveSession();
+            return true;
+        }
+
+        error = "No active user.";
+        return false;
+    }
+
+    public string ExportSyncCode()
+    {
+        if (CurrentUser == null || CurrentUser.Provider == AuthProvider.Guest)
+        {
+            return "";
+        }
+        string json = JsonSerializer.Serialize(CurrentUser);
+        byte[] bytes = Encoding.UTF8.GetBytes(json);
+        return "BM-" + Convert.ToBase64String(bytes);
+    }
+
+    public bool ImportSyncCode(string code, out string error)
+    {
+        error = "";
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            error = "Please provide a valid sync code.";
+            return false;
+        }
+
+        try
+        {
+            string raw = code.Trim();
+            if (raw.StartsWith("BM-", StringComparison.OrdinalIgnoreCase))
+            {
+                raw = raw.Substring(3);
+            }
+            byte[] bytes = Convert.FromBase64String(raw);
+            string json = Encoding.UTF8.GetString(bytes);
+            UserAccount account = JsonSerializer.Deserialize<UserAccount>(json);
+            if (account == null || string.IsNullOrEmpty(account.Email))
+            {
+                error = "Invalid sync code payload.";
+                return false;
+            }
+
+            _accounts[account.Email] = account;
+            CurrentUser = account;
+            SaveAccounts();
+            SaveActiveSession();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = "Failed to parse sync code: " + ex.Message;
+            return false;
+        }
     }
 
     public void Logout()
@@ -261,9 +323,8 @@ public sealed class AccountManager
 
     private static string ComputeHash(string password, string salt)
     {
-        using SHA256 sha = SHA256.Create();
         byte[] combined = Encoding.UTF8.GetBytes(password + salt + "BabyMonkeySecureSalt2026");
-        byte[] hash = sha.ComputeHash(combined);
+        byte[] hash = SHA256.HashData(combined);
         return Convert.ToBase64String(hash);
     }
 
