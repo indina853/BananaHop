@@ -104,7 +104,3 @@ This port exists because of the people who made the original. Everything here is
 - Original content is included solely for archival preservation and interoperability research.
 - Provided as-is, without warranty. No commercial use is granted by this repository.
 - Rights holders may request removal of specific content from the repository owner.
-
----
-
-*Enjoying this? You can support the preservation work on [Buy Me a Coffee](https://buymeacoffee.com/indina853).*
