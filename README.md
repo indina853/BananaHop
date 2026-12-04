@@ -104,3 +104,5 @@ This port exists because of the people who made the original. Everything here is
 - Original content is included solely for archival preservation and interoperability research.
 - Provided as-is, without warranty. No commercial use is granted by this repository.
 - Rights holders may request removal of specific content from the repository owner.
+
+The port's source code is released under the **MIT license** — see [`LICENSE`](LICENSE). That grant covers the code only; the original game content in `assets/` is excluded from it.
