@@ -38,6 +38,11 @@ public partial class Main : Node2D
     private const float BaseGroundOffsetFromBottom = 80.0f;
     private const float BaseGroundY = 240.0f;
     private const float MouseHideDelay = 3.0f;
+    private const int ControlsTabKeyboard = 0;
+    private const int ControlsTabGamepad = 1;
+    private const int ControlsGamepadOptionRows = 2;
+    private const float StickNavInitialDelay = 0.36f;
+    private const float StickNavRepeatDelay = 0.14f;
 
 
     private readonly DeterministicClock _clock = new DeterministicClock();
@@ -133,8 +138,14 @@ public partial class Main : Node2D
     private float _prevBgXTrees = 0.0f;
     private float _prevBgXGrass = 0.0f;
 
+    private float _frozenBgXMountains = 0.0f;
+    private float _frozenBgXHills = 0.0f;
+    private float _frozenBgXTrees = 0.0f;
+    private float _frozenBgXGrass = 0.0f;
+
     private float _menuAnimTimer = 0.0f;
     private int _menuAnimFrame = 0;
+    private float _uiClock = 0.0f;
 
     private float _baseSpeed = 250.0f;
     private float _currentSpeed = 250.0f;
@@ -179,10 +190,24 @@ public partial class Main : Node2D
 
     private readonly Rect2[] _controlsRowRects = new Rect2[6];
     private readonly Rect2[] _controlsKeyBtnRects = new Rect2[6];
+    private readonly Rect2[] _controlsGamepadRowRects = new Rect2[6];
+    private readonly Rect2[] _controlsGamepadBtnRects = new Rect2[6];
     private int _controlsSelectedIndex = 0;
+    private int _controlsGamepadSelectedIndex = 0;
+    private int _controlsTabIndex = ControlsTabKeyboard;
     private int _rebindingActionIndex = -1;
     private Rect2 _controlsBackBtnRect;
     private Rect2 _controlsResetBtnRect;
+    private Rect2 _controlsKeyboardTabRect;
+    private Rect2 _controlsGamepadTabRect;
+    private Rect2 _controlsProfileRect;
+    private Rect2 _controlsDeadzoneRect;
+    private bool _dispatchingSyntheticInput;
+    private int _stickNavDirection;
+    private float _stickNavRepeatTimer;
+    private bool _gamepadTriggerHeld;
+    private GamepadFamily _lastResolvedGamepadFamily = GamepadFamily.Generic;
+    private string _lastGamepadName = "";
     private int _origSettingsSelectedIndex = 0;
     private GameState _graphicsReturnState = GameState.Menu;
     private GameState _settingsReturnState = GameState.Menu;
@@ -949,9 +974,21 @@ public partial class Main : Node2D
         _inputConfig.Save();
     }
 
+    private void FreezeParallaxForPause()
+    {
+        _frozenBgXMountains = _bgXMountains;
+        _frozenBgXHills = _bgXHills;
+        _frozenBgXTrees = _bgXTrees;
+        _frozenBgXGrass = _bgXGrass;
+    }
+
     private void OpenSettings(GameState returnState = GameState.Menu)
     {
         _settingsReturnState = returnState;
+        if (returnState == GameState.Paused)
+        {
+            FreezeParallaxForPause();
+        }
         _state = GameState.Settings;
         _origSettingsSelectedIndex = 0;
         _captureState = KeyCaptureState.Idle;
@@ -976,12 +1013,6 @@ public partial class Main : Node2D
         }
     }
 
-    /// <summary>
-    /// Returns to the settings screen from one of its sub-screens (graphics, help, credits,
-    /// controls) while preserving where settings itself was opened from. Without this the
-    /// default return state is Main Menu, so leaving a sub-screen while paused would drop the
-    /// player out of the game instead of back to the pause menu.
-    /// </summary>
     private void ReturnToSettings()
     {
         OpenSettings(_settingsReturnState);
@@ -1020,10 +1051,214 @@ public partial class Main : Node2D
     {
         _state = GameState.Controls;
         _controlsSelectedIndex = 0;
+        _controlsGamepadSelectedIndex = 0;
+        _controlsTabIndex = _deviceTracker.CurrentDevice == InputDeviceType.Gamepad ? ControlsTabGamepad : ControlsTabKeyboard;
         _rebindingActionIndex = -1;
         _inputRouter.Reset();
         _mouseInactiveTimer = 0.0f;
         SetMouseState(true);
+    }
+
+    private int ControlsItemCount()
+    {
+        int rowCount = ControlsActions.Length;
+        return rowCount + (_controlsTabIndex == ControlsTabGamepad ? ControlsGamepadOptionRows : 0) + 2;
+    }
+
+    private int ControlsSelection()
+    {
+        return _controlsTabIndex == ControlsTabGamepad ? _controlsGamepadSelectedIndex : _controlsSelectedIndex;
+    }
+
+    private void SetControlsSelection(int index)
+    {
+        if (_controlsTabIndex == ControlsTabGamepad)
+        {
+            _controlsGamepadSelectedIndex = index;
+        }
+        else
+        {
+            _controlsSelectedIndex = index;
+        }
+    }
+
+    private void SwitchControlsTab(int delta)
+    {
+        const int tabCount = 2;
+        _controlsTabIndex = ((_controlsTabIndex + delta) % tabCount + tabCount) % tabCount;
+        _rebindingActionIndex = -1;
+        _assetMgr.PlaySound("coin.wav");
+    }
+
+    private void ResetActiveControlsTab()
+    {
+        if (_controlsTabIndex == ControlsTabGamepad)
+        {
+            _inputConfig.ResetGamepadToDefaults();
+        }
+        else
+        {
+            _inputConfig.ResetKeyboardToDefaults();
+        }
+
+        _inputConfig.Save();
+        _rebindingActionIndex = -1;
+        _assetMgr.PlaySound("coins_spent.wav");
+    }
+
+    private void AdjustControlsOption(int delta)
+    {
+        if (_controlsTabIndex != ControlsTabGamepad)
+        {
+            return;
+        }
+
+        int rowCount = ControlsActions.Length;
+        int selection = ControlsSelection();
+
+        if (selection == rowCount)
+        {
+            _inputConfig.CycleGamepadProfile(delta);
+        }
+        else if (selection == rowCount + 1)
+        {
+            _inputConfig.AdjustGamepadDeadzone(delta);
+        }
+        else
+        {
+            return;
+        }
+
+        _inputConfig.Save();
+        _assetMgr.PlaySound("coin.wav");
+    }
+
+    private void ActivateControlsSelection()
+    {
+        int rowCount = ControlsActions.Length;
+        int selection = ControlsSelection();
+        bool gamepadTab = _controlsTabIndex == ControlsTabGamepad;
+        int resetIndex = rowCount + (gamepadTab ? ControlsGamepadOptionRows : 0);
+
+        if (selection < rowCount)
+        {
+            _rebindingActionIndex = selection;
+            _assetMgr.PlaySound("coin.wav");
+        }
+        else if (selection == resetIndex)
+        {
+            ResetActiveControlsTab();
+        }
+        else if (selection == resetIndex + 1)
+        {
+            ReturnToSettings();
+        }
+        else if (gamepadTab && selection == rowCount)
+        {
+            _inputConfig.CycleGamepadProfile(1);
+            _inputConfig.Save();
+            _assetMgr.PlaySound("coin.wav");
+        }
+        else if (gamepadTab && selection == rowCount + 1)
+        {
+            _inputConfig.AdjustGamepadDeadzone(1);
+            _inputConfig.Save();
+            _assetMgr.PlaySound("coin.wav");
+        }
+    }
+
+    private void AssignGamepadBinding(JoyButton button)
+    {
+        if (button == JoyButton.Invalid || _rebindingActionIndex < 0 || _rebindingActionIndex >= ControlsActions.Length)
+        {
+            return;
+        }
+
+        RemapAction action = ControlsActions[_rebindingActionIndex];
+        JoyButton previous = _inputConfig.GetButtonForAction(action);
+
+        if (_inputConfig.TryGetActionForButton(button, out RemapAction owner) && owner != action)
+        {
+            _inputConfig.SetButtonForAction(owner, previous);
+        }
+
+        _inputConfig.SetButtonForAction(action, button);
+        _inputConfig.Save();
+        _rebindingActionIndex = -1;
+        _assetMgr.PlaySound("coin.wav");
+    }
+
+    private void HandleControlsPointer(Vector2 point)
+    {
+        if (_rebindingActionIndex >= 0)
+        {
+            _rebindingActionIndex = -1;
+            return;
+        }
+
+        if (_controlsBackBtnRect.HasPoint(point))
+        {
+            ReturnToSettings();
+            return;
+        }
+
+        if (_controlsKeyboardTabRect.HasPoint(point))
+        {
+            _controlsTabIndex = ControlsTabKeyboard;
+            _rebindingActionIndex = -1;
+            _assetMgr.PlaySound("coin.wav");
+            return;
+        }
+
+        if (_controlsGamepadTabRect.HasPoint(point))
+        {
+            _controlsTabIndex = ControlsTabGamepad;
+            _rebindingActionIndex = -1;
+            _assetMgr.PlaySound("coin.wav");
+            return;
+        }
+
+        if (_controlsResetBtnRect.HasPoint(point))
+        {
+            ResetActiveControlsTab();
+            return;
+        }
+
+        for (int i = 0; i < ControlsActions.Length; i++)
+        {
+            bool hit = _controlsTabIndex == ControlsTabGamepad
+                ? _controlsGamepadBtnRects[i].HasPoint(point) || _controlsGamepadRowRects[i].HasPoint(point)
+                : _controlsKeyBtnRects[i].HasPoint(point) || _controlsRowRects[i].HasPoint(point);
+
+            if (hit)
+            {
+                SetControlsSelection(i);
+                _rebindingActionIndex = i;
+                _assetMgr.PlaySound("coin.wav");
+                return;
+            }
+        }
+
+        if (_controlsTabIndex != ControlsTabGamepad)
+        {
+            return;
+        }
+
+        int rowCount = ControlsActions.Length;
+        if (_controlsProfileRect.HasPoint(point))
+        {
+            SetControlsSelection(rowCount);
+            _inputConfig.CycleGamepadProfile(1);
+            _inputConfig.Save();
+            _assetMgr.PlaySound("coin.wav");
+        }
+        else if (_controlsDeadzoneRect.HasPoint(point))
+        {
+            SetControlsSelection(rowCount + 1);
+            _inputConfig.AdjustGamepadDeadzone(1);
+            _inputConfig.Save();
+            _assetMgr.PlaySound("coin.wav");
+        }
     }
 
     private void OpenLeaderboard(GameState returnState)
@@ -1441,8 +1676,11 @@ public partial class Main : Node2D
 
     public override void _Input(InputEvent @event)
     {
-        _deviceTracker.EvaluateHardwareEvent(@event);
-        _activeInputDevice = _deviceTracker.CurrentDeviceName;
+        if (!_dispatchingSyntheticInput)
+        {
+            _deviceTracker.EvaluateHardwareEvent(@event);
+            _activeInputDevice = _deviceTracker.CurrentDeviceName;
+        }
 
         if (_state == GameState.Loading)
         {
@@ -1476,7 +1714,10 @@ public partial class Main : Node2D
         }
         if (@event is InputEventKey keyEvent && keyEvent.Pressed && !keyEvent.Echo)
         {
-            _activeInputDevice = _deviceTracker.CurrentDeviceName;
+            if (!_dispatchingSyntheticInput)
+            {
+                _activeInputDevice = _deviceTracker.CurrentDeviceName;
+            }
 
             if (_state == GameState.Account && _authModalMode != AccountModalMode.None)
             {
@@ -1522,12 +1763,19 @@ public partial class Main : Node2D
 
             if (_state == GameState.Controls && _rebindingActionIndex >= 0)
             {
-                if (keyEvent.Keycode == Key.Escape && ControlsActions[_rebindingActionIndex] != RemapAction.Pause)
+                if (_dispatchingSyntheticInput)
+                {
+                    return;
+                }
+
+                bool gamepadCapture = _controlsTabIndex == ControlsTabGamepad;
+
+                if (keyEvent.Keycode == Key.Escape && (gamepadCapture || ControlsActions[_rebindingActionIndex] != RemapAction.Pause))
                 {
                     _rebindingActionIndex = -1;
                     _assetMgr.PlaySound("splat8.wav");
                 }
-                else if (keyEvent.Keycode != Key.None && !_inputConfig.IsStartKey(keyEvent.Keycode) && keyEvent.Keycode != Key.F1 && keyEvent.Keycode != Key.F2 && keyEvent.Keycode != Key.F3 && keyEvent.Keycode != Key.F11)
+                else if (!gamepadCapture && keyEvent.Keycode != Key.None && !_inputConfig.IsStartKey(keyEvent.Keycode) && keyEvent.Keycode != Key.F1 && keyEvent.Keycode != Key.F2 && keyEvent.Keycode != Key.F3 && keyEvent.Keycode != Key.F11)
                 {
                     _inputConfig.SetKeyForAction(ControlsActions[_rebindingActionIndex], keyEvent.Keycode);
                     _inputConfig.Save();
@@ -1587,6 +1835,7 @@ public partial class Main : Node2D
                 _pauseMenuIndex = 0;
                 _inputRouter.Reset();
                 PauseSessionAudio();
+                FreezeParallaxForPause();
             }
             else if (_state == GameState.Paused && (keyEvent.Keycode == Key.Escape || _inputConfig.IsPauseKey(keyEvent.Keycode)))
             {
@@ -1722,43 +1971,39 @@ public partial class Main : Node2D
             }
             else if (_state == GameState.Controls)
             {
-                if (keyEvent.Keycode == Key.Escape || keyEvent.Keycode == Key.B)
+                int itemCount = ControlsItemCount();
+
+                if (keyEvent.Keycode == Key.Q || keyEvent.Keycode == Key.Tab)
                 {
-                    ReturnToSettings();
+                    SwitchControlsTab(-1);
+                }
+                else if (keyEvent.Keycode == Key.E)
+                {
+                    SwitchControlsTab(1);
                 }
                 else if (keyEvent.Keycode == Key.Up || keyEvent.Keycode == Key.W)
                 {
-                    _controlsSelectedIndex = (_controlsSelectedIndex + 7) % 8;
+                    SetControlsSelection((ControlsSelection() + itemCount - 1) % itemCount);
                 }
                 else if (keyEvent.Keycode == Key.Down || keyEvent.Keycode == Key.S)
                 {
-                    _controlsSelectedIndex = (_controlsSelectedIndex + 1) % 8;
+                    SetControlsSelection((ControlsSelection() + 1) % itemCount);
+                }
+                else if (keyEvent.Keycode == Key.Left || keyEvent.Keycode == Key.A)
+                {
+                    AdjustControlsOption(-1);
+                }
+                else if (keyEvent.Keycode == Key.Right || keyEvent.Keycode == Key.D)
+                {
+                    AdjustControlsOption(1);
                 }
                 else if (keyEvent.Keycode == Key.R)
                 {
-                    _inputConfig.ResetToDefaults();
-                    _inputConfig.Save();
-                    _rebindingActionIndex = -1;
-                    _assetMgr.PlaySound("coins_spent.wav");
+                    ResetActiveControlsTab();
                 }
                 else if (keyEvent.Keycode == Key.Enter)
                 {
-                    if (_controlsSelectedIndex < 6)
-                    {
-                        _rebindingActionIndex = _controlsSelectedIndex;
-                        _assetMgr.PlaySound("coin.wav");
-                    }
-                    else if (_controlsSelectedIndex == 6)
-                    {
-                        _inputConfig.ResetToDefaults();
-                        _inputConfig.Save();
-                        _rebindingActionIndex = -1;
-                        _assetMgr.PlaySound("coins_spent.wav");
-                    }
-                    else if (_controlsSelectedIndex == 7)
-                    {
-                        ReturnToSettings();
-                    }
+                    ActivateControlsSelection();
                 }
             }
             else if (_state == GameState.GraphicsSettings)
@@ -1949,44 +2194,9 @@ public partial class Main : Node2D
                 }
             }
         }
-        else if (@event is InputEventJoypadButton joypadEvent && joypadEvent.Pressed)
+        else if (@event is InputEventJoypadButton joypadEvent)
         {
-            if (joypadEvent.ButtonIndex == JoyButton.Start)
-            {
-                if (_state == GameState.Playing)
-                {
-                    OpenSettings(GameState.Paused);
-                    PauseSessionAudio();
-                }
-                else if (_state == GameState.Paused)
-                {
-                    OpenSettings(GameState.Paused);
-                }
-                else if (_state == GameState.Menu)
-                {
-                    OpenSettings();
-                }
-            }
-            else if (joypadEvent.ButtonIndex == JoyButton.Back)
-            {
-                if (_state == GameState.Playing)
-                {
-                    _state = GameState.Paused;
-                    _pauseMenuIndex = 0;
-                    _inputRouter.Reset();
-                    PauseSessionAudio();
-                }
-                else if (_state == GameState.Paused)
-                {
-                    _state = GameState.Playing;
-                    _inputRouter.Reset();
-                    ResumeSessionAudio();
-                }
-                else if (_state == GameState.Menu)
-                {
-                    QuitApplication();
-                }
-            }
+            HandleGamepadButton(joypadEvent.ButtonIndex, joypadEvent.Pressed);
         }
         else if (@event is InputEventKey keyUpEvent && !keyUpEvent.Pressed)
         {
@@ -2060,34 +2270,7 @@ public partial class Main : Node2D
                     }
                     else if (_state == GameState.Controls)
                     {
-                        if (_rebindingActionIndex >= 0)
-                        {
-                            _rebindingActionIndex = -1;
-                        }
-                        else if (_controlsBackBtnRect.HasPoint(m))
-                        {
-                            ReturnToSettings();
-                        }
-                        else if (_controlsResetBtnRect.HasPoint(m))
-                        {
-                            _inputConfig.ResetToDefaults();
-                            _inputConfig.Save();
-                            _rebindingActionIndex = -1;
-                            _assetMgr.PlaySound("coins_spent.wav");
-                        }
-                        else
-                        {
-                            for (int i = 0; i < ControlsActions.Length; i++)
-                            {
-                                if (_controlsKeyBtnRects[i].HasPoint(m) || _controlsRowRects[i].HasPoint(m))
-                                {
-                                    _controlsSelectedIndex = i;
-                                    _rebindingActionIndex = i;
-                                    _assetMgr.PlaySound("coin.wav");
-                                    break;
-                                }
-                            }
-                        }
+                        HandleControlsPointer(m);
                     }
                     else if (_state == GameState.GraphicsSettings)
                     {
@@ -2439,34 +2622,7 @@ public partial class Main : Node2D
                 }
                 else if (_state == GameState.Controls)
                 {
-                    if (_rebindingActionIndex >= 0)
-                    {
-                        _rebindingActionIndex = -1;
-                    }
-                    else if (_controlsBackBtnRect.HasPoint(tPos))
-                    {
-                        ReturnToSettings();
-                    }
-                    else if (_controlsResetBtnRect.HasPoint(tPos))
-                    {
-                        _inputConfig.ResetToDefaults();
-                        _inputConfig.Save();
-                        _rebindingActionIndex = -1;
-                        _assetMgr.PlaySound("coins_spent.wav");
-                    }
-                    else
-                    {
-                        for (int i = 0; i < ControlsActions.Length; i++)
-                        {
-                            if (_controlsKeyBtnRects[i].HasPoint(tPos) || _controlsRowRects[i].HasPoint(tPos))
-                            {
-                                _controlsSelectedIndex = i;
-                                _rebindingActionIndex = i;
-                                _assetMgr.PlaySound("coin.wav");
-                                break;
-                            }
-                        }
-                    }
+                    HandleControlsPointer(tPos);
                 }
                 else if (_state == GameState.GraphicsSettings)
                 {
@@ -2663,10 +2819,261 @@ public partial class Main : Node2D
         _currentSafeRect = new Rect2(left, top, Mathf.Max(200.0f, right - left), Mathf.Max(150.0f, bottom - top));
     }
 
+    private void HandleGamepadButton(JoyButton button, bool pressed)
+    {
+        if (button == JoyButton.Invalid)
+        {
+            return;
+        }
+
+        if (_state == GameState.Controls && _rebindingActionIndex >= 0)
+        {
+            if (_controlsTabIndex == ControlsTabGamepad && pressed)
+            {
+                if (button == JoyButton.Back)
+                {
+                    _rebindingActionIndex = -1;
+                    _assetMgr.PlaySound("splat8.wav");
+                }
+                else
+                {
+                    AssignGamepadBinding(button);
+                }
+            }
+
+            return;
+        }
+
+        bool gameplay = _state == GameState.Playing;
+
+        if (gameplay && _inputConfig.TryGetActionForButton(button, out RemapAction action))
+        {
+            Key actionKey = _inputConfig.GetKeyForAction(action);
+            DispatchSyntheticKey(actionKey, pressed);
+            return;
+        }
+
+        Key uiKey = ResolveGamepadSystemKey(button);
+        if (uiKey == Key.None && _inputConfig.TryGetActionForButton(button, out RemapAction command))
+        {
+            uiKey = command switch
+            {
+                RemapAction.Store => _inputConfig.StoreKey,
+                RemapAction.Settings => _inputConfig.SettingsKey,
+                RemapAction.Pause => _inputConfig.PauseKey,
+                _ => Key.None
+            };
+        }
+
+        DispatchSyntheticKey(uiKey, pressed);
+    }
+
+    private Key ResolveGamepadSystemKey(JoyButton button)
+    {
+        bool menuLike = _state == GameState.Menu || _state == GameState.Loading;
+
+        if (_state == GameState.GameOver)
+        {
+            if (button == JoyButton.A)
+            {
+                return Key.R;
+            }
+
+            if (button == JoyButton.Y)
+            {
+                return Key.M;
+            }
+        }
+
+        if (_state == GameState.Leaderboard && button == JoyButton.RightShoulder)
+        {
+            return Key.F;
+        }
+
+        if (_state == GameState.Help && button == JoyButton.Y)
+        {
+            return Key.T;
+        }
+
+        return button switch
+        {
+            JoyButton.DpadUp => Key.Up,
+            JoyButton.DpadDown => Key.Down,
+            JoyButton.DpadLeft => Key.Left,
+            JoyButton.DpadRight => Key.Right,
+            JoyButton.A => Key.Enter,
+            JoyButton.B => menuLike ? Key.None : Key.Escape,
+            JoyButton.Start => menuLike ? _inputConfig.SettingsKey : Key.Escape,
+            JoyButton.Back => Key.Escape,
+            JoyButton.RightShoulder => Key.Tab,
+            _ => Key.None
+        };
+    }
+
+    private void DispatchSyntheticKey(Key key, bool pressed)
+    {
+        if (key == Key.None || _dispatchingSyntheticInput)
+        {
+            return;
+        }
+
+        InputEventKey synthetic = new InputEventKey
+        {
+            Keycode = key,
+            PhysicalKeycode = key,
+            Pressed = pressed,
+            Echo = false
+        };
+
+        _dispatchingSyntheticInput = true;
+        try
+        {
+            _Input(synthetic);
+        }
+        finally
+        {
+            _dispatchingSyntheticInput = false;
+        }
+    }
+
+    private void PollGamepadStickNavigation(float delta)
+    {
+        if (_state == GameState.Playing || _state == GameState.Loading)
+        {
+            _stickNavDirection = 0;
+            return;
+        }
+
+        if (_state == GameState.Controls && _rebindingActionIndex >= 0)
+        {
+            _stickNavDirection = 0;
+            return;
+        }
+
+        float deadzone = _inputConfig.GamepadDeadzone;
+        int direction = 0;
+        int sourceDevice = 0;
+
+        for (int device = 0; device < InputBindingConfig.MaxGamepadProbe && direction == 0; device++)
+        {
+            float x = Input.GetJoyAxis(device, JoyAxis.LeftX);
+            float y = Input.GetJoyAxis(device, JoyAxis.LeftY);
+
+            if (Mathf.Abs(x) <= deadzone && Mathf.Abs(y) <= deadzone)
+            {
+                continue;
+            }
+
+            sourceDevice = device;
+            if (Mathf.Abs(x) >= Mathf.Abs(y))
+            {
+                direction = x > 0.0f ? 4 : 3;
+            }
+            else
+            {
+                direction = y > 0.0f ? 2 : 1;
+            }
+        }
+
+        if (direction == 0)
+        {
+            _stickNavDirection = 0;
+            _stickNavRepeatTimer = 0.0f;
+            return;
+        }
+
+        if (direction != _stickNavDirection)
+        {
+            _stickNavDirection = direction;
+            _stickNavRepeatTimer = StickNavInitialDelay;
+            FireStickNavigation(direction, sourceDevice);
+            return;
+        }
+
+        _stickNavRepeatTimer -= delta;
+        if (_stickNavRepeatTimer <= 0.0f)
+        {
+            _stickNavRepeatTimer = StickNavRepeatDelay;
+            FireStickNavigation(direction, sourceDevice);
+        }
+    }
+
+    private void FireStickNavigation(int direction, int sourceDevice)
+    {
+        if (_deviceTracker.SetGamepad(sourceDevice))
+        {
+            _activeInputDevice = _deviceTracker.CurrentDeviceName;
+        }
+
+        Key key = direction switch
+        {
+            1 => Key.Up,
+            2 => Key.Down,
+            3 => Key.Left,
+            _ => Key.Right
+        };
+
+        DispatchSyntheticKey(key, true);
+        DispatchSyntheticKey(key, false);
+    }
+
+    private void PollGamepadTriggers()
+    {
+        if (_state != GameState.GameOver)
+        {
+            _gamepadTriggerHeld = false;
+            return;
+        }
+
+        float threshold = Mathf.Max(0.5f, _inputConfig.GamepadDeadzone);
+        bool held = false;
+        int sourceDevice = 0;
+        for (int device = 0; device < InputBindingConfig.MaxGamepadProbe; device++)
+        {
+            if (Input.GetJoyAxis(device, JoyAxis.TriggerRight) > threshold)
+            {
+                held = true;
+                sourceDevice = device;
+                break;
+            }
+        }
+
+        if (held && !_gamepadTriggerHeld)
+        {
+            if (_deviceTracker.SetGamepad(sourceDevice))
+            {
+                _activeInputDevice = _deviceTracker.CurrentDeviceName;
+            }
+
+            HandleGameOverWingsAction();
+        }
+
+        _gamepadTriggerHeld = held;
+    }
+
+    private void SyncGamepadPresentation()
+    {
+        _deviceTracker.RefreshConnectedGamepad();
+
+        GamepadFamily family = _deviceTracker.ResolveGamepadFamily(_inputConfig);
+        string name = _deviceTracker.GamepadName ?? string.Empty;
+
+        if (family == _lastResolvedGamepadFamily && string.Equals(name, _lastGamepadName, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastResolvedGamepadFamily = family;
+        _lastGamepadName = name;
+        GlyphDictionary.ActiveGamepadFamily = family;
+        GlyphDictionary.ClearCache();
+    }
+
     public override void _Process(double delta)
     {
         float dt = Mathf.Min(0.05f, (float)delta);
         _lastFrameDt = dt;
+        _uiClock += dt;
         if (_debugOverlay.Visible)
         {
             _telemetry.RecordFrame(dt);
@@ -2678,6 +3085,9 @@ public partial class Main : Node2D
         }
 
         UpdateViewportMetrics();
+        SyncGamepadPresentation();
+        PollGamepadStickNavigation(dt);
+        PollGamepadTriggers();
 
         if (_captureFeedbackTimer > 0.0f)
         {
@@ -2723,6 +3133,11 @@ public partial class Main : Node2D
                 SetMouseState(false);
             }
         }
+        else if (_deviceTracker.CurrentDevice == InputDeviceType.Gamepad)
+        {
+            _mouseInactiveTimer = 0.0f;
+            SetMouseState(false);
+        }
         else
         {
             _mouseInactiveTimer = 0.0f;
@@ -2742,11 +3157,15 @@ public partial class Main : Node2D
         }
         else if (!IsGameSceneBackground() && (_state == GameState.Menu || _state == GameState.Store || _state == GameState.Settings || _state == GameState.GraphicsSettings || _state == GameState.Help || _state == GameState.Credits || _state == GameState.Controls))
         {
-            _prevBgXMountains = _bgXMountains;
-            _prevBgXHills = _bgXHills;
-            _prevBgXTrees = _bgXTrees;
-            _prevBgXGrass = _bgXGrass;
-            UpdateParallax(dt, 150.0f);
+            bool fromPause = (_state == GameState.Settings || _state == GameState.GraphicsSettings || _state == GameState.Controls) && (_settingsReturnState == GameState.Paused || _graphicsReturnState == GameState.Paused);
+            if (!fromPause)
+            {
+                _prevBgXMountains = _bgXMountains;
+                _prevBgXHills = _bgXHills;
+                _prevBgXTrees = _bgXTrees;
+                _prevBgXGrass = _bgXGrass;
+                UpdateParallax(dt, 150.0f);
+            }
             _menuAnimTimer += dt;
             if (_menuAnimTimer >= 0.08f)
             {
@@ -3044,7 +3463,8 @@ public partial class Main : Node2D
         return val;
     }
 
-    private void DrawParallax(CanvasItem canvas, float viewW, float viewH, float alpha)
+    private void DrawParallax(CanvasItem canvas, float viewW, float viewH, float alpha,
+        float? frozenMountains = null, float? frozenHills = null, float? frozenTrees = null, float? frozenGrass = null)
     {
         float groundY = _currentGroundY;
         float skyTopY = groundY - BaseGroundY;
@@ -3066,7 +3486,7 @@ public partial class Main : Node2D
 
         if (_quality.EnableFullParallax)
         {
-            float bgM = LerpWrapped(_prevBgXMountains, _bgXMountains, alpha, 480.0f);
+            float bgM = frozenMountains.HasValue ? frozenMountains.Value : LerpWrapped(_prevBgXMountains, _bgXMountains, alpha, 480.0f);
             SpriteFrameData mountains = _assetMgr.GetFrame("mountains.png", "map_images.kss");
             if (mountains?.Texture != null)
             {
@@ -3080,7 +3500,7 @@ public partial class Main : Node2D
                 }
             }
 
-            float bgH = LerpWrapped(_prevBgXHills, _bgXHills, alpha, 480.0f);
+            float bgH = frozenHills.HasValue ? frozenHills.Value : LerpWrapped(_prevBgXHills, _bgXHills, alpha, 480.0f);
             SpriteFrameData hills = _assetMgr.GetFrame("hills.png", "map_images.kss");
             if (hills?.Texture != null)
             {
@@ -3094,7 +3514,7 @@ public partial class Main : Node2D
                 }
             }
 
-            float bgT = LerpWrapped(_prevBgXTrees, _bgXTrees, alpha, 480.0f);
+            float bgT = frozenTrees.HasValue ? frozenTrees.Value : LerpWrapped(_prevBgXTrees, _bgXTrees, alpha, 480.0f);
             SpriteFrameData trees = _assetMgr.GetFrame("trees.png", "map_images.kss");
             if (trees?.Texture != null)
             {
@@ -3109,9 +3529,19 @@ public partial class Main : Node2D
             }
         }
 
-        float bgG = IsGameSceneBackground()
-            ? ((Mathf.Lerp(_levelMgr.PrevWorldX, _levelMgr.CurrentWorldX, alpha) % 480.0f + 480.0f) % 480.0f)
-            : LerpWrapped(_prevBgXGrass, _bgXGrass, alpha, 480.0f);
+        float bgG;
+        if (IsGameSceneBackground())
+        {
+            bgG = (Mathf.Lerp(_levelMgr.PrevWorldX, _levelMgr.CurrentWorldX, alpha) % 480.0f + 480.0f) % 480.0f;
+        }
+        else if (frozenGrass.HasValue)
+        {
+            bgG = frozenGrass.Value;
+        }
+        else
+        {
+            bgG = LerpWrapped(_prevBgXGrass, _bgXGrass, alpha, 480.0f);
+        }
         SpriteFrameData terrain = _assetMgr.GetFrame("grass_terrain.png", "map_images.kss");
         if (terrain?.Texture != null)
         {
@@ -3126,12 +3556,22 @@ public partial class Main : Node2D
         }
     }
 
-    private void DrawForegroundGrass(CanvasItem canvas, float viewW, float alpha)
+    private void DrawForegroundGrass(CanvasItem canvas, float viewW, float alpha, float? frozenGrass = null)
     {
         float groundY = _currentGroundY;
-        float bgG = IsGameSceneBackground()
-            ? ((Mathf.Lerp(_levelMgr.PrevWorldX, _levelMgr.CurrentWorldX, alpha) % 480.0f + 480.0f) % 480.0f)
-            : LerpWrapped(_prevBgXGrass, _bgXGrass, alpha, 480.0f);
+        float bgG;
+        if (IsGameSceneBackground())
+        {
+            bgG = (Mathf.Lerp(_levelMgr.PrevWorldX, _levelMgr.CurrentWorldX, alpha) % 480.0f + 480.0f) % 480.0f;
+        }
+        else if (frozenGrass.HasValue)
+        {
+            bgG = frozenGrass.Value;
+        }
+        else
+        {
+            bgG = LerpWrapped(_prevBgXGrass, _bgXGrass, alpha, 480.0f);
+        }
 
         SpriteFrameData fgGrass = _assetMgr.GetFrame("grass_texture.png", "map_images.kss");
         if (fgGrass?.Texture != null)
@@ -3172,9 +3612,17 @@ public partial class Main : Node2D
         }
 
         float alpha = _state == GameState.Playing ? _clock.SubFrameInterpolation : 1.0f;
-        DrawParallax(canvas, _currentLogicalW, _currentLogicalH, alpha);
 
-        bool settingsFromPause = (_state == GameState.Settings || _state == GameState.GraphicsSettings) && (_settingsReturnState == GameState.Paused || _graphicsReturnState == GameState.Paused);
+        bool settingsFromPause = (_state == GameState.Settings || _state == GameState.GraphicsSettings || _state == GameState.Controls) && (_settingsReturnState == GameState.Paused || _graphicsReturnState == GameState.Paused);
+        if (settingsFromPause)
+        {
+            DrawParallax(canvas, _currentLogicalW, _currentLogicalH, 1.0f, _frozenBgXMountains, _frozenBgXHills, _frozenBgXTrees, _frozenBgXGrass);
+        }
+        else
+        {
+            DrawParallax(canvas, _currentLogicalW, _currentLogicalH, alpha);
+        }
+
         if (!settingsFromPause && (_state == GameState.Menu || _state == GameState.Store || _state == GameState.Settings || _state == GameState.GraphicsSettings || _state == GameState.Help || _state == GameState.Credits || _state == GameState.Controls))
         {
             float cx = _currentLogicalW * 0.5f;
@@ -3219,7 +3667,7 @@ public partial class Main : Node2D
                 }
             }
 
-            DrawForegroundGrass(canvas, _currentLogicalW, 1.0f);
+            DrawForegroundGrass(canvas, _currentLogicalW, 1.0f, settingsFromPause ? _frozenBgXGrass : null);
             return;
         }
 
@@ -3773,10 +4221,20 @@ public partial class Main : Node2D
         string restartLbl = "RESTART";
         string settingsLbl = "SETTINGS";
         string quitLbl = "MAIN MENU";
+        Rect2 pauseSelRect = _pauseMenuIndex switch
+        {
+            0 => _resumeBtnRect,
+            1 => _restartPauseBtnRect,
+            2 => _settingsPauseBtnRect,
+            _ => _quitPauseBtnRect,
+        };
+
         DrawPauseButton(canvas, _resumeBtnRect, resumeLbl, resumeHov, hvdMed, btnFontSz, uiScale);
         DrawPauseButton(canvas, _restartPauseBtnRect, restartLbl, restartHov, hvdMed, btnFontSz, uiScale);
         DrawPauseButton(canvas, _settingsPauseBtnRect, settingsLbl, settingsHov, hvdMed, btnFontSz, uiScale);
         DrawPauseButton(canvas, _quitPauseBtnRect, quitLbl, quitHov, hvdMed, btnFontSz, uiScale);
+
+        DrawPauseSelectionAccent(canvas, pauseSelRect, uiScale);
 
         string pHint = GlyphDictionary.GetPausedPrompt(_deviceTracker.CurrentDevice, _inputConfig);
         int pHintSz = Mathf.Max(12, Mathf.RoundToInt(20.0f * uiScale));
@@ -3813,7 +4271,110 @@ public partial class Main : Node2D
         return baseSize;
     }
 
-    private static void DrawCartoonButton(
+    private static void DrawRoundedRect(CanvasItem canvas, Rect2 rect, float radius, Color color)
+    {
+        if (rect.Size.X <= 0.0f || rect.Size.Y <= 0.0f)
+        {
+            return;
+        }
+
+        float r = Mathf.Clamp(radius, 0.0f, Mathf.Min(rect.Size.X, rect.Size.Y) * 0.5f);
+        if (r <= 0.5f)
+        {
+            canvas.DrawRect(rect, color, true);
+            return;
+        }
+
+        float x = rect.Position.X;
+        float y = rect.Position.Y;
+        float w = rect.Size.X;
+        float h = rect.Size.Y;
+
+        canvas.DrawRect(new Rect2(x + r, y, w - 2.0f * r, h), color, true);
+        canvas.DrawRect(new Rect2(x, y + r, r, h - 2.0f * r), color, true);
+        canvas.DrawRect(new Rect2(x + w - r, y + r, r, h - 2.0f * r), color, true);
+
+        DrawCornerFan(canvas, new Vector2(x + r, y + r), r, Mathf.Pi, Mathf.Pi * 1.5f, color);
+        DrawCornerFan(canvas, new Vector2(x + w - r, y + r), r, Mathf.Pi * 1.5f, Mathf.Pi * 2.0f, color);
+        DrawCornerFan(canvas, new Vector2(x + w - r, y + h - r), r, 0.0f, Mathf.Pi * 0.5f, color);
+        DrawCornerFan(canvas, new Vector2(x + r, y + h - r), r, Mathf.Pi * 0.5f, Mathf.Pi, color);
+    }
+
+    private static void DrawCornerFan(CanvasItem canvas, Vector2 center, float radius, float startAngle, float endAngle, Color color)
+    {
+        const int segments = 6;
+        Vector2[] pts = new Vector2[segments + 2];
+        pts[0] = center;
+        for (int i = 0; i <= segments; i++)
+        {
+            float a = startAngle + (endAngle - startAngle) * (i / (float)segments);
+            pts[i + 1] = center + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius;
+        }
+
+        Color[] cols = new Color[pts.Length];
+        for (int i = 0; i < cols.Length; i++)
+        {
+            cols[i] = color;
+        }
+
+        canvas.DrawPolygon(pts, cols);
+    }
+
+    private static void DrawRoundedRectOutline(CanvasItem canvas, Rect2 rect, float radius, Color color, float width)
+    {
+        float r = Mathf.Clamp(radius, 0.0f, Mathf.Min(rect.Size.X, rect.Size.Y) * 0.5f);
+        float x = rect.Position.X;
+        float y = rect.Position.Y;
+        float w = rect.Size.X;
+        float h = rect.Size.Y;
+
+        canvas.DrawLine(new Vector2(x + r, y), new Vector2(x + w - r, y), color, width, true);
+        canvas.DrawLine(new Vector2(x + r, y + h), new Vector2(x + w - r, y + h), color, width, true);
+        canvas.DrawLine(new Vector2(x, y + r), new Vector2(x, y + h - r), color, width, true);
+        canvas.DrawLine(new Vector2(x + w, y + r), new Vector2(x + w, y + h - r), color, width, true);
+
+        DrawArcStroke(canvas, new Vector2(x + r, y + r), r, Mathf.Pi, Mathf.Pi * 1.5f, color, width);
+        DrawArcStroke(canvas, new Vector2(x + w - r, y + r), r, Mathf.Pi * 1.5f, Mathf.Pi * 2.0f, color, width);
+        DrawArcStroke(canvas, new Vector2(x + w - r, y + h - r), r, 0.0f, Mathf.Pi * 0.5f, color, width);
+        DrawArcStroke(canvas, new Vector2(x + r, y + h - r), r, Mathf.Pi * 0.5f, Mathf.Pi, color, width);
+    }
+
+    private static void DrawArcStroke(CanvasItem canvas, Vector2 center, float radius, float startAngle, float endAngle, Color color, float width)
+    {
+        canvas.DrawArc(center, radius, startAngle, endAngle, 6, color, width, true);
+    }
+
+    private void DrawSelectorRing(CanvasItem canvas, Rect2 rect, float uiScale)
+    {
+        float radius = Mathf.Min(rect.Size.X, rect.Size.Y) * 0.32f;
+        DrawRoundedRectOutline(canvas, rect, radius, new Color(0.18f, 0.09f, 0.02f, 0.9f), 3.4f * uiScale);
+        DrawRoundedRectOutline(canvas, rect, radius, Colors.Yellow, 2.0f * uiScale);
+    }
+
+    private void DrawSelectorCircle(CanvasItem canvas, Rect2 rect, float uiScale)
+    {
+        Vector2 center = rect.Position + rect.Size * 0.5f;
+        float r = Mathf.Min(rect.Size.X, rect.Size.Y) * 0.5f + 2.0f * uiScale;
+        canvas.DrawArc(center, r, 0.0f, Mathf.Pi * 2.0f, 12, new Color(0.18f, 0.09f, 0.02f, 0.9f), 3.4f * uiScale, true);
+        canvas.DrawArc(center, r, 0.0f, Mathf.Pi * 2.0f, 12, Colors.Yellow, 2.0f * uiScale, true);
+    }
+
+    private void DrawPauseSelectionAccent(CanvasItem canvas, Rect2 rect, float uiScale)
+    {
+        float barW = 4.0f * uiScale;
+        float inset = 6.0f * uiScale;
+        float pulse = 0.5f + 0.5f * Mathf.Sin(_uiClock * 4.5f);
+        Color accent = new Color(1.0f, 0.88f, 0.25f, 0.7f + pulse * 0.25f);
+        Color glow = new Color(1.0f, 0.95f, 0.55f, 0.25f + pulse * 0.15f);
+
+        Rect2 bar = new Rect2(rect.Position.X - barW - 2.0f * uiScale, rect.Position.Y + inset, barW, rect.Size.Y - inset * 2.0f);
+        canvas.DrawRect(bar, accent, true);
+
+        Rect2 glowRect = new Rect2(bar.Position.X - 3.0f * uiScale, bar.Position.Y - 3.0f * uiScale, bar.Size.X + 6.0f * uiScale, bar.Size.Y + 6.0f * uiScale);
+        canvas.DrawRect(glowRect, glow, true);
+    }
+
+    private void DrawCartoonButton(
         CanvasItem canvas,
         Rect2 rect,
         string label,
@@ -3825,21 +4386,39 @@ public partial class Main : Node2D
         Color borderColor,
         Color textColor)
     {
-        float pad = 3.0f * uiScale;
-        Rect2 outerRect = new Rect2(rect.Position - new Vector2(pad, pad), rect.Size + new Vector2(pad * 2.0f, pad * 2.0f));
-        canvas.DrawRect(outerRect, new Color(0.22f, 0.11f, 0.03f, 0.95f), true);
-        canvas.DrawRect(rect, fillColor, true);
-        Rect2 glossRect = new Rect2(rect.Position.X + 2.0f * uiScale, rect.Position.Y + 2.0f * uiScale, Mathf.Max(0.0f, rect.Size.X - 4.0f * uiScale), rect.Size.Y * 0.38f);
-        canvas.DrawRect(glossRect, new Color(1.0f, 0.92f, 0.65f, highlighted ? 0.18f : 0.11f), true);
-        canvas.DrawRect(rect, borderColor, false, (highlighted ? 3.8f : 2.8f) * uiScale);
+        float radius = Mathf.Min(rect.Size.Y * 0.32f, 10.0f * uiScale);
+
+        float dropOff = 3.0f * uiScale;
+        Rect2 dropRect = new Rect2(rect.Position + new Vector2(0.0f, dropOff), rect.Size);
+        DrawRoundedRect(canvas, dropRect, radius, new Color(0.0f, 0.0f, 0.0f, 0.38f));
+
+        if (highlighted)
+        {
+            float pulse = 0.5f + 0.5f * Mathf.Sin(_uiClock * 5.5f);
+            float glow = (2.0f + pulse * 2.2f) * uiScale;
+            Rect2 glowRect = new Rect2(rect.Position - new Vector2(glow, glow), rect.Size + new Vector2(glow * 2.0f, glow * 2.0f));
+            DrawRoundedRect(canvas, glowRect, radius + glow, new Color(1.0f, 0.86f, 0.30f, 0.12f + pulse * 0.10f));
+        }
+
+        Color topFill = new Color(fillColor.R * 1.14f, fillColor.G * 1.14f, fillColor.B * 1.14f, fillColor.A);
+        Color botFill = new Color(fillColor.R * 0.80f, fillColor.G * 0.80f, fillColor.B * 0.80f, fillColor.A);
+        DrawRoundedRect(canvas, rect, radius, botFill);
+        Rect2 topHalf = new Rect2(rect.Position, new Vector2(rect.Size.X, rect.Size.Y * 0.52f));
+        DrawRoundedRect(canvas, topHalf, radius, topFill);
+
+        Rect2 glossRect = new Rect2(rect.Position.X + 3.0f * uiScale, rect.Position.Y + 2.5f * uiScale, Mathf.Max(0.0f, rect.Size.X - 6.0f * uiScale), rect.Size.Y * 0.30f);
+        DrawRoundedRect(canvas, glossRect, radius * 0.7f, new Color(1.0f, 0.96f, 0.74f, highlighted ? 0.24f : 0.15f));
+
+        DrawRoundedRectOutline(canvas, rect, radius, new Color(0.18f, 0.09f, 0.02f, 0.95f), (highlighted ? 4.6f : 3.6f) * uiScale);
+        DrawRoundedRectOutline(canvas, rect, radius, borderColor, (highlighted ? 2.6f : 1.8f) * uiScale);
 
         int fitSz = FitFontSize(font, label, baseFontSize, rect.Size.X - 24.0f * uiScale, 12);
         Vector2 sz = font.GetStringSize(label, HorizontalAlignment.Left, -1.0f, fitSz);
         Vector2 textPos = new Vector2(rect.Position.X + (rect.Size.X - sz.X) * 0.5f, rect.Position.Y + (rect.Size.Y + sz.Y * 0.56f) * 0.5f);
-        DrawShadowedString(canvas, font, textPos, label, fitSz, textColor, new Vector2(2.0f, 2.0f) * uiScale, 0.70f);
+        DrawShadowedString(canvas, font, textPos, label, fitSz, textColor, new Vector2(1.6f, 1.6f) * uiScale, 0.70f);
     }
 
-    private static void DrawPauseButton(CanvasItem canvas, Rect2 rect, string label, bool highlighted, Font font, int fontSize, float uiScale)
+    private void DrawPauseButton(CanvasItem canvas, Rect2 rect, string label, bool highlighted, Font font, int fontSize, float uiScale)
     {
         Color fill = highlighted ? new Color(0.52f, 0.28f, 0.06f, 0.96f) : new Color(0.40f, 0.21f, 0.05f, 0.94f);
         Color border = highlighted ? Colors.Yellow : Colors.Gold;
@@ -4197,8 +4776,8 @@ public partial class Main : Node2D
     private void ComputeOriginalSettingsLayout(float vpW, float vpH, float uiScale, Rect2 safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH)
     {
         panelScale = Mathf.Min(vpW / 1920.0f, vpH / 1080.0f) * 3.5f;
-        panelW = 310.0f * panelScale;
-        panelH = 248.0f * panelScale;
+        panelW = 324.0f * panelScale;
+        panelH = 262.0f * panelScale;
         panelX = (vpW - panelW) * 0.5f;
         panelY = Mathf.Max(safe.Position.Y + 20.0f * uiScale, (vpH - panelH) * 0.5f - 10.0f * uiScale);
     }
@@ -4250,20 +4829,25 @@ public partial class Main : Node2D
             canvas.DrawTextureRect(infoSpr, r, false, creditsActive ? new Color(1.12f, 1.12f, 1.12f) : Colors.White);
         }
 
-        float btnW = 210.0f * panelScale;
-        float btnH = 24.0f * panelScale;
+        float btnW = 232.0f * panelScale;
+        float btnH = 30.0f * panelScale;
         _origSettingsLeaderboardRect = default;
-        _origSettingsControlsRect = new Rect2(centerX - btnW * 0.5f, panelY + 122.0f * panelScale, btnW, btnH);
-        _origSettingsGraphicsRect = new Rect2(centerX - btnW * 0.5f, panelY + 154.0f * panelScale, btnW, btnH);
+        _origSettingsControlsRect = new Rect2(centerX - btnW * 0.5f, panelY + 124.0f * panelScale, btnW, btnH);
+        _origSettingsGraphicsRect = new Rect2(centerX - btnW * 0.5f, panelY + 162.0f * panelScale, btnW, btnH);
 
         float backSz = 36.0f * panelScale;
         _origSettingsBackRect = new Rect2(panelX + 14.0f * panelScale, panelY + panelH - backSz - 12.0f * panelScale, backSz, backSz);
-        bool backActive = _origSettingsBackRect.HasPoint(_mousePos) || _origSettingsSelectedIndex == 5;
+        bool backKeySelected = _origSettingsSelectedIndex == 5;
+        bool backActive = _origSettingsBackRect.HasPoint(_mousePos) || backKeySelected;
         Texture2D backSpr = _assetMgr.GetTexture("back_btn.png", "menus/ui_sprite_sheet.kss");
         if (backSpr != null)
         {
             Rect2 r = backActive ? new Rect2(_origSettingsBackRect.Position - new Vector2(2.0f, 2.0f) * uiScale, _origSettingsBackRect.Size + new Vector2(4.0f, 4.0f) * uiScale) : _origSettingsBackRect;
             canvas.DrawTextureRect(backSpr, r, false, backActive ? new Color(1.12f, 1.12f, 1.12f) : Colors.White);
+        }
+        if (backKeySelected)
+        {
+            DrawSelectorCircle(canvas, _origSettingsBackRect, uiScale);
         }
     }
 
@@ -4323,14 +4907,21 @@ public partial class Main : Node2D
             canvas.DrawTextureRect(bgSpr, new Rect2(panelX, panelY, panelW, panelH), false);
         }
 
-        float backSz = 36.0f * panelScale;
-        _controlsBackBtnRect = new Rect2(panelX + 14.0f * panelScale, panelY + panelH - backSz - 12.0f * panelScale, backSz, backSz);
-        bool backActive = _controlsBackBtnRect.HasPoint(_mousePos);
+        float backSz = 28.0f * panelScale;
+        _controlsBackBtnRect = new Rect2(panelX + 10.0f * panelScale, panelY + 8.0f * panelScale, backSz, backSz);
+        int backRowCount = ControlsActions.Length;
+        int backResetIndex = backRowCount + (_controlsTabIndex == ControlsTabGamepad ? ControlsGamepadOptionRows : 0);
+        bool backSelected = _rebindingActionIndex == -1 && ControlsSelection() == backResetIndex + 1;
+        bool backActive = _controlsBackBtnRect.HasPoint(_mousePos) || backSelected;
         Texture2D backSpr = _assetMgr.GetTexture("back_btn.png", "menus/ui_sprite_sheet.kss");
         if (backSpr != null)
         {
             Rect2 r = backActive ? new Rect2(_controlsBackBtnRect.Position - new Vector2(2.0f, 2.0f) * uiScale, _controlsBackBtnRect.Size + new Vector2(4.0f, 4.0f) * uiScale) : _controlsBackBtnRect;
             canvas.DrawTextureRect(backSpr, r, false, backActive ? new Color(1.12f, 1.12f, 1.12f) : Colors.White);
+        }
+        if (backSelected)
+        {
+            DrawSelectorCircle(canvas, _controlsBackBtnRect, uiScale);
         }
     }
 
@@ -4339,35 +4930,68 @@ public partial class Main : Node2D
         ComputeOriginalSettingsLayout(vpW, vpH, uiScale, safe, out float panelScale, out float panelX, out float panelY, out float panelW, out float panelH);
         float centerX = panelX + panelW * 0.5f;
 
-        int titleSz = Mathf.Max(16, Mathf.RoundToInt(15.0f * panelScale));
+        bool gamepadTab = _controlsTabIndex == ControlsTabGamepad;
+        GamepadFamily family = _deviceTracker.ResolveGamepadFamily(_inputConfig);
+        int selection = ControlsSelection();
+
+        int titleSz = Mathf.Max(15, Mathf.RoundToInt(13.5f * panelScale));
         string title = "CONTROLS & INPUT MAPPING";
         Vector2 tSz = hvdBig.GetStringSize(title, HorizontalAlignment.Left, -1.0f, titleSz);
-        DrawShadowedString(canvas, hvdBig, new Vector2(centerX - tSz.X * 0.5f, panelY + 24.0f * panelScale), title, titleSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale);
+        DrawShadowedString(canvas, hvdBig, new Vector2(centerX - tSz.X * 0.5f, panelY + 34.0f * panelScale), title, titleSz, Colors.White, new Vector2(2.0f, 2.0f) * uiScale);
 
-        float rowStartY = panelY + 44.0f * panelScale;
-        float rowStep = 21.0f * panelScale;
-        float rowH = 19.0f * panelScale;
         float rowX = panelX + 16.0f * panelScale;
         float rowW = panelW - 32.0f * panelScale;
 
-        float keyBtnW = 110.0f * panelScale;
-        float keyBtnH = 18.0f * panelScale;
+        float tabY = panelY + 54.0f * panelScale;
+        float tabH = 20.0f * panelScale;
+        float tabW = 84.0f * panelScale;
+        float tabGap = 8.0f * panelScale;
+        _controlsKeyboardTabRect = new Rect2(rowX, tabY, tabW, tabH);
+        _controlsGamepadTabRect = new Rect2(rowX + tabW + tabGap, tabY, tabW, tabH);
+
+        float resetW = 74.0f * panelScale;
+        _controlsResetBtnRect = new Rect2(rowX + rowW - resetW, tabY, resetW, tabH);
+
+        int tabFontSz = Mathf.Max(10, Mathf.RoundToInt(9.0f * panelScale));
+        DrawControlsTabButton(canvas, _controlsKeyboardTabRect, "KEYBOARD", !gamepadTab, hvdBig, tabFontSz, uiScale);
+        DrawControlsTabButton(canvas, _controlsGamepadTabRect, "GAMEPAD", gamepadTab, hvdBig, tabFontSz, uiScale);
+
+        int resetSelIndex = ControlsActions.Length + (gamepadTab ? ControlsGamepadOptionRows : 0);
+        bool resetSelected = _rebindingActionIndex == -1 && selection == resetSelIndex;
+        bool resetHover = _controlsResetBtnRect.HasPoint(_mousePos) || resetSelected;
+        DrawCartoonButton(canvas, _controlsResetBtnRect, "RESET", resetHover, hvdBig, tabFontSz, uiScale,
+            resetHover ? new Color(0.50f, 0.22f, 0.06f, 0.96f) : new Color(0.38f, 0.18f, 0.05f, 0.94f),
+            resetSelected ? Colors.Yellow : (resetHover ? Colors.Yellow : Colors.Gold), Colors.White);
+
+        float rowStartY = panelY + 80.0f * panelScale;
+        float rowStep = 20.0f * panelScale;
+        float rowH = 18.0f * panelScale;
+        float keyBtnW = 112.0f * panelScale;
+        float keyBtnH = 17.0f * panelScale;
         float keyBtnX = rowX + rowW - keyBtnW;
 
-        int labelFontSz = Mathf.Max(12, Mathf.RoundToInt(10.0f * panelScale));
-        int btnFontSz = Mathf.Max(10, Mathf.RoundToInt(9.0f * panelScale));
+        int labelFontSz = Mathf.Max(11, Mathf.RoundToInt(9.5f * panelScale));
+        int btnFontSz = Mathf.Max(9, Mathf.RoundToInt(8.5f * panelScale));
 
         for (int i = 0; i < ControlsActions.Length; i++)
         {
             float ry = rowStartY + i * rowStep;
             Rect2 rowRect = new Rect2(rowX, ry, rowW, rowH);
             Rect2 btnRect = new Rect2(keyBtnX, ry + (rowH - keyBtnH) * 0.5f, keyBtnW, keyBtnH);
-            _controlsRowRects[i] = rowRect;
-            _controlsKeyBtnRects[i] = btnRect;
+            if (gamepadTab)
+            {
+                _controlsGamepadRowRects[i] = rowRect;
+                _controlsGamepadBtnRects[i] = btnRect;
+            }
+            else
+            {
+                _controlsRowRects[i] = rowRect;
+                _controlsKeyBtnRects[i] = btnRect;
+            }
 
             bool isRebinding = _rebindingActionIndex == i;
             bool isHovered = rowRect.HasPoint(_mousePos);
-            bool isSelected = _rebindingActionIndex == -1 && _controlsSelectedIndex == i;
+            bool isSelected = _rebindingActionIndex == -1 && selection == i;
             bool highlight = isRebinding || isHovered || isSelected;
 
             if (highlight)
@@ -4375,8 +4999,9 @@ public partial class Main : Node2D
                 Color highlightFill = isRebinding
                     ? new Color(0.70f, 0.30f, 0.05f, 0.40f)
                     : new Color(0.55f, 0.30f, 0.06f, 0.28f);
-                canvas.DrawRect(rowRect, highlightFill, true);
-                canvas.DrawRect(rowRect, isRebinding ? Colors.Yellow : Colors.Gold, false, 1.2f * uiScale);
+                float rr = 6.0f * uiScale;
+                DrawRoundedRect(canvas, rowRect, rr, highlightFill);
+                DrawRoundedRectOutline(canvas, rowRect, rr, isRebinding ? Colors.Yellow : Colors.Gold, 1.4f * uiScale);
             }
 
             string actionName = _inputConfig.GetActionName(ControlsActions[i]);
@@ -4384,7 +5009,9 @@ public partial class Main : Node2D
             float labelY = ry + (rowH + 6.0f * panelScale) * 0.5f;
             DrawShadowedString(canvas, hvdSmall, new Vector2(rowX + 8.0f * panelScale, labelY), actionName, labelFontSz, labelCol, new Vector2(1.5f, 1.5f) * uiScale, 0.6f);
 
-            string keyText = GlyphDictionary.GetBindingLabel(ControlsActions[i], _deviceTracker.CurrentDevice, _inputConfig, isRebinding);
+            string keyText = gamepadTab
+                ? GlyphDictionary.GetGamepadBindingLabel(ControlsActions[i], _inputConfig, isRebinding)
+                : GlyphDictionary.GetKeyboardBindingLabel(ControlsActions[i], _inputConfig, isRebinding);
             Color btnFill = isRebinding
                 ? new Color(0.68f, 0.24f, 0.05f, 0.98f)
                 : (highlight ? new Color(0.52f, 0.28f, 0.06f, 0.96f) : new Color(0.38f, 0.20f, 0.05f, 0.92f));
@@ -4394,20 +5021,97 @@ public partial class Main : Node2D
             DrawCartoonButton(canvas, btnRect, keyText, highlight, hvdBig, btnFontSz, uiScale, btnFill, btnBorder, btnTextCol);
         }
 
-        float rBtnW = 144.0f * panelScale;
-        float rBtnH = 22.0f * panelScale;
-        float rBtnY = panelY + 192.0f * panelScale;
-        _controlsResetBtnRect = new Rect2(centerX - rBtnW * 0.5f + 16.0f * panelScale, rBtnY, rBtnW, rBtnH);
+        _controlsProfileRect = default;
+        _controlsDeadzoneRect = default;
+        if (gamepadTab)
+        {
+            int rowCount = ControlsActions.Length;
+            bool optionsSelectable = _rebindingActionIndex == -1;
+            DrawControlsOptionRow(canvas, rowX, rowStartY + rowCount * rowStep, rowW, rowH, panelScale, uiScale,
+                hvdSmall, hvdBig, "GAMEPAD PROFILE", GetGamepadProfileValue(family),
+                optionsSelectable && selection == rowCount, labelFontSz, btnFontSz, out _controlsProfileRect);
+            DrawControlsOptionRow(canvas, rowX, rowStartY + (rowCount + 1) * rowStep, rowW, rowH, panelScale, uiScale,
+                hvdSmall, hvdBig, "STICK DEADZONE", _inputConfig.GetGamepadDeadzoneLabel(),
+                optionsSelectable && selection == rowCount + 1, labelFontSz, btnFontSz, out _controlsDeadzoneRect);
+        }
 
-        bool resetActive = _controlsResetBtnRect.HasPoint(_mousePos) || (_rebindingActionIndex == -1 && _controlsSelectedIndex == 6);
-        Color resetFill = resetActive ? new Color(0.50f, 0.22f, 0.06f, 0.96f) : new Color(0.38f, 0.18f, 0.05f, 0.94f);
-        DrawCartoonButton(canvas, _controlsResetBtnRect, "RESET DEFAULTS", resetActive, hvdBig, btnFontSz, uiScale, resetFill, resetActive ? Colors.Yellow : Colors.Gold, Colors.White);
+        string padLine = string.IsNullOrEmpty(_deviceTracker.GamepadName)
+            ? "NO GAMEPAD DETECTED"
+            : $"CONNECTED: {_deviceTracker.GamepadName}";
+        int padFontSz = Mathf.Max(9, Mathf.RoundToInt(8.5f * panelScale));
+        Vector2 padSz = hvdSmall.GetStringSize(padLine, HorizontalAlignment.Left, -1.0f, padFontSz);
+        DrawShadowedString(canvas, hvdSmall, new Vector2(centerX - padSz.X * 0.5f, panelY + panelH - 16.0f * panelScale), padLine, padFontSz, new Color(1.0f, 1.0f, 1.0f, 0.72f), new Vector2(1.4f, 1.4f) * uiScale, 0.6f);
 
-        string hint = GlyphDictionary.GetControlsPrompt(_deviceTracker.CurrentDevice, _inputConfig, _rebindingActionIndex >= 0);
+        string hint = GlyphDictionary.GetControlsPrompt(_deviceTracker.CurrentDevice, _inputConfig, _rebindingActionIndex >= 0, _controlsTabIndex);
         int hintSz = Mathf.Max(13, Mathf.RoundToInt(20.0f * uiScale));
         Vector2 hintVec = hvdBig.GetStringSize(hint, HorizontalAlignment.Left, -1.0f, hintSz);
         float footerY = Mathf.Min(safe.End.Y - 12.0f * uiScale, panelY + panelH + 34.0f * uiScale);
         DrawShadowedString(canvas, hvdBig, new Vector2(centerX - hintVec.X * 0.5f, footerY), hint, hintSz, _rebindingActionIndex >= 0 ? Colors.Yellow : Colors.White, new Vector2(2.0f, 2.0f) * uiScale, 0.72f);
+    }
+
+    private void DrawControlsTabButton(CanvasItem canvas, Rect2 rect, string label, bool active, Font font, int fontSize, float uiScale)
+    {
+        bool hovered = rect.HasPoint(_mousePos);
+        Color fill = active
+            ? new Color(0.62f, 0.32f, 0.07f, 0.98f)
+            : (hovered ? new Color(0.48f, 0.25f, 0.06f, 0.96f) : new Color(0.34f, 0.18f, 0.05f, 0.92f));
+        Color border = active ? Colors.Yellow : Colors.Gold;
+        Color textCol = active ? new Color(1.15f, 1.15f, 0.86f) : Colors.White;
+        DrawCartoonButton(canvas, rect, label, active || hovered, font, fontSize, uiScale, fill, border, textCol);
+        if (active)
+        {
+            float underlineY = rect.End.Y + 2.0f * uiScale;
+            float inset = rect.Size.X * 0.14f;
+            canvas.DrawLine(new Vector2(rect.Position.X + inset, underlineY), new Vector2(rect.End.X - inset, underlineY), Colors.Yellow, 2.4f * uiScale, true);
+        }
+    }
+
+    private string GetGamepadProfileValue(GamepadFamily resolvedFamily)
+    {
+        if (_inputConfig.GamepadProfile != GamepadFamily.Auto)
+        {
+            return GamepadProfiles.GetFamilyLabel(_inputConfig.GamepadProfile);
+        }
+
+        return $"AUTO ({GamepadProfiles.GetFamilyLabel(resolvedFamily)})";
+    }
+
+    private void DrawControlsOptionRow(
+        CanvasItem canvas,
+        float rowX,
+        float ry,
+        float rowW,
+        float rowH,
+        float panelScale,
+        float uiScale,
+        Font smallFont,
+        Font bigFont,
+        string label,
+        string value,
+        bool selected,
+        int labelFontSz,
+        int valueFontSz,
+        out Rect2 rowRect)
+    {
+        rowRect = new Rect2(rowX, ry, rowW, rowH);
+        bool hovered = rowRect.HasPoint(_mousePos);
+        bool highlight = hovered || selected;
+
+        if (highlight)
+        {
+            float rr = 6.0f * uiScale;
+            DrawRoundedRect(canvas, rowRect, rr, new Color(0.55f, 0.30f, 0.06f, 0.28f));
+            DrawRoundedRectOutline(canvas, rowRect, rr, Colors.Gold, 1.4f * uiScale);
+        }
+
+        Color labelCol = highlight ? Colors.White : Colors.Gold;
+        float labelY = ry + (rowH + 6.0f * panelScale) * 0.5f;
+        DrawShadowedString(canvas, smallFont, new Vector2(rowX + 8.0f * panelScale, labelY), label, labelFontSz, labelCol, new Vector2(1.5f, 1.5f) * uiScale, 0.6f);
+
+        int fitSz = FitFontSize(bigFont, value, valueFontSz, rowW * 0.48f, 8);
+        Vector2 sz = bigFont.GetStringSize(value, HorizontalAlignment.Left, -1.0f, fitSz);
+        Vector2 pos = new Vector2(rowX + rowW - sz.X - 10.0f * panelScale, labelY);
+        DrawShadowedString(canvas, bigFont, pos, value, fitSz, highlight ? new Color(1.15f, 1.15f, 0.88f) : Colors.White, new Vector2(1.5f, 1.5f) * uiScale, 0.6f);
     }
 
     private void DrawHelpSprites(CanvasItem canvas, float vpW, float vpH, float uiScale, Rect2 safe)

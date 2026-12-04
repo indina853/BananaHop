@@ -53,13 +53,28 @@ Progress is stored in `%APPDATA%\BabyMonkey\` — outside the game folder, so up
 
 | Action | Keyboard | Gamepad |
 |---|---|---|
-| Smart jump | `Space` / `W` / `↑` | `A` |
-| Monkey jump | `A` / `←` | `X` |
-| Pig jump | `D` / `→` / `↓` | `B` |
-| Pause / back | `P` / `Esc` | `Back` |
+| Smart jump | `Space` / `W` / `↑` | `A` (Xbox) · `✕` (PS) · `B` (Switch) |
+| Monkey jump | `A` / `←` | `X` (Xbox) · `□` (PS) · `Y` (Switch) |
+| Pig jump | `D` / `→` / `↓` | `B` (Xbox) · `◯` (PS) · `A` (Switch) |
+| Pause / back | `P` / `Esc` | `Start` / `Back` |
 | Store · Settings · Fullscreen | `S` · `O` · `F11` | `LB` · `Y` |
+| Menu navigation | arrows / `WASD` | D-pad · left stick |
 
-Every control is rebindable in *Settings → Controls*. The seasonal theme follows the system clock (October = Halloween, December = Christmas); `F2` cycles it on demand.
+Gamepads are auto-detected (Xbox, PlayStation, Nintendo Switch, and any SDL-compatible
+controller). Godot normalizes every pad to the Xbox button layout, so only the on-screen
+glyph labels differ per family — the Nintendo A/B and X/Y labels are swapped to match the
+physical buttons.
+
+Every control is rebindable in *Settings → Controls*. Use `Q` / `E` (or the shoulder
+buttons) to switch between the **Keyboard** and **Gamepad** tabs, select a row and press
+confirm to rebind, and `R` to reset the active tab to defaults. The Gamepad tab also exposes
+a **Gamepad Profile** selector (Auto / Xbox / PlayStation / Switch, controlling only the
+displayed glyphs) and a **Stick Deadzone** slider. Rebinding a button that is already in use
+swaps the two bindings so no two actions share one physical button.
+
+The seasonal theme follows the system clock (October = Halloween, December = Christmas);
+`F2` cycles it on demand.
+
 
 ---
 
