@@ -33,6 +33,18 @@ public sealed class InputBindingConfig
 {
     private static readonly string DefaultConfigPath = "user://config.json";
 
+    public const int MaxGamepadProbe = 4;
+
+    public static readonly RemapAction[] RemappableActions =
+    {
+        RemapAction.MonkeyJump,
+        RemapAction.PigJump,
+        RemapAction.SmartJump,
+        RemapAction.Pause,
+        RemapAction.Store,
+        RemapAction.Settings
+    };
+
     public static readonly int[] ResolutionWidths = { 1280, 1600, 1920, 2560, 3840, 1920, 2560, 3440 };
     public static readonly int[] ResolutionHeights = { 720, 900, 1080, 1440, 2160, 1200, 1080, 1440 };
     public static readonly string[] ResolutionLabels =
@@ -56,15 +68,38 @@ public sealed class InputBindingConfig
     public Key SettingsKey { get; set; } = Key.O;
     public Key StartKey { get; set; } = Key.Enter;
 
+    public JoyButton SmartJumpButton { get; set; } = JoyButton.A;
+    public JoyButton MonkeyJumpButton { get; set; } = JoyButton.X;
+    public JoyButton PigJumpButton { get; set; } = JoyButton.B;
+    public JoyButton PauseButton { get; set; } = JoyButton.Start;
+    public JoyButton StoreButton { get; set; } = JoyButton.LeftShoulder;
+    public JoyButton SettingsButton { get; set; } = JoyButton.Y;
+
+    public GamepadFamily GamepadProfile { get; set; } = GamepadFamily.Auto;
+    public float GamepadDeadzone { get; set; } = DefaultGamepadDeadzone;
+
+    public const float DefaultGamepadDeadzone = 0.35f;
+    public const float MinGamepadDeadzone = 0.10f;
+    public const float MaxGamepadDeadzone = 0.80f;
+    public const float GamepadDeadzoneStep = 0.05f;
+
     public int BindingSignature => HashCode.Combine(
-        PrimaryJumpKey,
-        MonkeyJumpKey,
-        PigJumpKey,
-        PauseKey,
-        StoreKey,
-        SettingsKey,
-        StartKey,
-        AlternateJumpKeys.Count);
+        HashCode.Combine(
+            PrimaryJumpKey,
+            MonkeyJumpKey,
+            PigJumpKey,
+            PauseKey,
+            StoreKey,
+            SettingsKey,
+            StartKey,
+            AlternateJumpKeys.Count),
+        SmartJumpButton,
+        MonkeyJumpButton,
+        PigJumpButton,
+        PauseButton,
+        StoreButton,
+        SettingsButton,
+        GamepadProfile);
 
     public List<Key> AlternateJumpKeys { get; } = new List<Key> { Key.Up, Key.W };
 
@@ -273,6 +308,108 @@ public sealed class InputBindingConfig
         return FormatKeyName(GetKeyForAction(action));
     }
 
+    public JoyButton GetButtonForAction(RemapAction action)
+    {
+        return action switch
+        {
+            RemapAction.MonkeyJump => MonkeyJumpButton,
+            RemapAction.PigJump => PigJumpButton,
+            RemapAction.SmartJump => SmartJumpButton,
+            RemapAction.Pause => PauseButton,
+            RemapAction.Store => StoreButton,
+            RemapAction.Settings => SettingsButton,
+            _ => JoyButton.Invalid
+        };
+    }
+
+    public void SetButtonForAction(RemapAction action, JoyButton button)
+    {
+        switch (action)
+        {
+            case RemapAction.MonkeyJump:
+                MonkeyJumpButton = button;
+                break;
+            case RemapAction.PigJump:
+                PigJumpButton = button;
+                break;
+            case RemapAction.SmartJump:
+                SmartJumpButton = button;
+                break;
+            case RemapAction.Pause:
+                PauseButton = button;
+                break;
+            case RemapAction.Store:
+                StoreButton = button;
+                break;
+            case RemapAction.Settings:
+                SettingsButton = button;
+                break;
+        }
+    }
+
+    public bool TryGetActionForButton(JoyButton button, out RemapAction action)
+    {
+        action = RemapAction.MonkeyJump;
+        if (button == JoyButton.Invalid)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < RemappableActions.Length; i++)
+        {
+            RemapAction candidate = RemappableActions[i];
+            if (GetButtonForAction(candidate) == button)
+            {
+                action = candidate;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public bool IsGamepadButtonDown(RemapAction action)
+    {
+        JoyButton button = GetButtonForAction(action);
+        if (button == JoyButton.Invalid)
+        {
+            return false;
+        }
+
+        for (int device = 0; device < MaxGamepadProbe; device++)
+        {
+            if (Input.IsJoyButtonPressed(device, button))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public void CycleGamepadProfile(int delta)
+    {
+        GamepadProfile = GamepadProfiles.CycleFamily(GamepadProfile, delta);
+    }
+
+    public void AdjustGamepadDeadzone(int delta)
+    {
+        float value = GamepadDeadzone + delta * GamepadDeadzoneStep;
+        GamepadDeadzone = Math.Clamp(value, MinGamepadDeadzone, MaxGamepadDeadzone);
+    }
+
+    public string GetGamepadProfileLabel()
+    {
+        return GamepadProfile == GamepadFamily.Auto
+            ? "AUTO"
+            : GamepadProfiles.GetFamilyLabel(GamepadProfile);
+    }
+
+    public string GetGamepadDeadzoneLabel()
+    {
+        return $"{Math.Round(GamepadDeadzone * 100.0f)}%";
+    }
+
     public bool IsStartKey(Key key)
     {
         if (key == Key.None || key == Key.Escape || key == Key.Backspace || key == Key.Tab)
@@ -390,6 +527,12 @@ public sealed class InputBindingConfig
 
     public void ResetToDefaults()
     {
+        ResetKeyboardToDefaults();
+        ResetGamepadToDefaults();
+    }
+
+    public void ResetKeyboardToDefaults()
+    {
         PrimaryJumpKey = Key.Space;
         MonkeyJumpKey = Key.A;
         PigJumpKey = Key.D;
@@ -401,6 +544,18 @@ public sealed class InputBindingConfig
         AlternateJumpKeys.Clear();
         AlternateJumpKeys.Add(Key.Up);
         AlternateJumpKeys.Add(Key.W);
+    }
+
+    public void ResetGamepadToDefaults()
+    {
+        SmartJumpButton = JoyButton.A;
+        MonkeyJumpButton = JoyButton.X;
+        PigJumpButton = JoyButton.B;
+        PauseButton = JoyButton.Start;
+        StoreButton = JoyButton.LeftShoulder;
+        SettingsButton = JoyButton.Y;
+        GamepadProfile = GamepadFamily.Auto;
+        GamepadDeadzone = DefaultGamepadDeadzone;
     }
 
     public void Load()
@@ -470,6 +625,53 @@ public sealed class InputBindingConfig
                 if (Enum.TryParse(startElement.GetString(), true, out Key parsedStart))
                 {
                     StartKey = parsedStart;
+                }
+            }
+
+            if (TryReadJoyButton(root, "smart_jump_button", out JoyButton parsedSmartButton))
+            {
+                SmartJumpButton = parsedSmartButton;
+            }
+
+            if (TryReadJoyButton(root, "monkey_jump_button", out JoyButton parsedMonkeyButton))
+            {
+                MonkeyJumpButton = parsedMonkeyButton;
+            }
+
+            if (TryReadJoyButton(root, "pig_jump_button", out JoyButton parsedPigButton))
+            {
+                PigJumpButton = parsedPigButton;
+            }
+
+            if (TryReadJoyButton(root, "pause_button", out JoyButton parsedPauseButton))
+            {
+                PauseButton = parsedPauseButton;
+            }
+
+            if (TryReadJoyButton(root, "store_button", out JoyButton parsedStoreButton))
+            {
+                StoreButton = parsedStoreButton;
+            }
+
+            if (TryReadJoyButton(root, "settings_button", out JoyButton parsedSettingsButton))
+            {
+                SettingsButton = parsedSettingsButton;
+            }
+
+            if (root.TryGetProperty("gamepad_profile", out JsonElement profileElement) &&
+                profileElement.ValueKind == JsonValueKind.String &&
+                Enum.TryParse(profileElement.GetString(), true, out GamepadFamily parsedProfile))
+            {
+                GamepadProfile = parsedProfile;
+            }
+
+            if (root.TryGetProperty("gamepad_deadzone", out JsonElement deadzoneElement) &&
+                deadzoneElement.ValueKind == JsonValueKind.Number)
+            {
+                float deadzone = (float)deadzoneElement.GetDouble();
+                if (deadzone >= MinGamepadDeadzone && deadzone <= MaxGamepadDeadzone)
+                {
+                    GamepadDeadzone = deadzone;
                 }
             }
 
@@ -579,6 +781,17 @@ public sealed class InputBindingConfig
         }
     }
 
+    private static bool TryReadJoyButton(JsonElement root, string property, out JoyButton button)
+    {
+        button = JoyButton.Invalid;
+        if (!root.TryGetProperty(property, out JsonElement element) || element.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
+        return Enum.TryParse(element.GetString(), true, out button) && button != JoyButton.Invalid;
+    }
+
     public void Save()
     {
         string targetPath = ProjectSettings.GlobalizePath(DefaultConfigPath);
@@ -601,6 +814,14 @@ public sealed class InputBindingConfig
                 store_key = StoreKey.ToString(),
                 settings_key = SettingsKey.ToString(),
                 start_key = StartKey.ToString(),
+                smart_jump_button = SmartJumpButton.ToString(),
+                monkey_jump_button = MonkeyJumpButton.ToString(),
+                pig_jump_button = PigJumpButton.ToString(),
+                pause_button = PauseButton.ToString(),
+                store_button = StoreButton.ToString(),
+                settings_button = SettingsButton.ToString(),
+                gamepad_profile = GamepadProfile.ToString(),
+                gamepad_deadzone = Math.Round(GamepadDeadzone, 2),
                 alternate_jump_keys = altStrings,
                 display_mode = DisplayMode.ToString(),
                 resolution_width = ResolutionWidth,

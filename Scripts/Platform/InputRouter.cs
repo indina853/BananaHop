@@ -282,6 +282,20 @@ public sealed class InputRouter
                 }
             }
 
+            if (!currentJumpDown && config.IsGamepadButtonDown(RemapAction.SmartJump))
+            {
+                currentJumpDown = true;
+            }
+
+            if (!currentMonkeyDown && config.IsGamepadButtonDown(RemapAction.MonkeyJump))
+            {
+                currentMonkeyDown = true;
+            }
+
+            if (!currentPigDown && config.IsGamepadButtonDown(RemapAction.PigJump))
+            {
+                currentPigDown = true;
+            }
         }
         else
         {

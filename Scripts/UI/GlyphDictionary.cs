@@ -10,6 +10,26 @@ public static class GlyphDictionary
     private static readonly Dictionary<int, string> _cachedPrompts = new Dictionary<int, string>(128);
     private static readonly Dictionary<int, string> _cachedInstructions = new Dictionary<int, string>(128);
 
+    public static GamepadFamily ActiveGamepadFamily { get; set; } = GamepadFamily.Generic;
+
+    private static JoyButton SmartJumpButton(InputBindingConfig config) =>
+        config?.SmartJumpButton ?? JoyButton.A;
+
+    private static JoyButton MonkeyJumpButton(InputBindingConfig config) =>
+        config?.MonkeyJumpButton ?? JoyButton.X;
+
+    private static JoyButton PigJumpButton(InputBindingConfig config) =>
+        config?.PigJumpButton ?? JoyButton.B;
+
+    private static JoyButton PauseButton(InputBindingConfig config) =>
+        config?.PauseButton ?? JoyButton.Start;
+
+    private static JoyButton StoreButton(InputBindingConfig config) =>
+        config?.StoreButton ?? JoyButton.LeftShoulder;
+
+    private static JoyButton SettingsButton(InputBindingConfig config) =>
+        config?.SettingsButton ?? JoyButton.Y;
+
     public static string GetGlyphLabel(string actionToken, InputDeviceType device, InputBindingConfig config = null)
     {
         if (device == InputDeviceType.Touch)
@@ -34,17 +54,22 @@ public static class GlyphDictionary
 
         if (device == InputDeviceType.Gamepad)
         {
+            GamepadFamily family = ActiveGamepadFamily;
             return actionToken switch
             {
-                "CONFIRM" or "REPLAY" or "JUMP" or "TUTORIAL" or "REBIND" or "SELECT" => "[A]",
-                "CANCEL" or "PIG" or "EXIT" => "[B]",
-                "MONKEY" or "CONTROLS" => "[X]",
-                "SETTINGS" or "HELP" or "SOUND" or "RESET" => "[Y]",
-                "PAUSE" or "START" => "[START]",
-                "MENU" => "[BACK]",
-                "STORE" => "[LB]",
-                "CREDITS" => "[LT]",
-                "GRAPHICS" or "TAB" or "FILTER" => "[RB]",
+                "CONFIRM" or "REPLAY" or "TUTORIAL" or "REBIND" or "SELECT" => GamepadProfiles.FormatButton(JoyButton.A, family),
+                "CANCEL" => GamepadProfiles.FormatButton(JoyButton.B, family),
+                "EXIT" => GamepadProfiles.FormatButton(JoyButton.Back, family),
+                "JUMP" => GamepadProfiles.FormatButton(SmartJumpButton(config), family),
+                "MONKEY" => GamepadProfiles.FormatButton(MonkeyJumpButton(config), family),
+                "PIG" => GamepadProfiles.FormatButton(PigJumpButton(config), family),
+                "PAUSE" => GamepadProfiles.FormatButton(PauseButton(config), family),
+                "START" => GamepadProfiles.FormatButton(JoyButton.Start, family),
+                "MENU" => GamepadProfiles.FormatButton(JoyButton.Back, family),
+                "STORE" => GamepadProfiles.FormatButton(StoreButton(config), family),
+                "SETTINGS" => GamepadProfiles.FormatButton(SettingsButton(config), family),
+                "HELP" or "SOUND" or "CREDITS" or "CONTROLS" or "RESET" => GamepadProfiles.FormatButton(JoyButton.A, family),
+                "GRAPHICS" or "TAB" or "FILTER" => GamepadProfiles.FormatButton(JoyButton.RightShoulder, family),
                 "WINGS" => "[RT]",
                 "NAV" or "NAV_LR" or "NAV_UD" or "PAGE" or "SCROLL" or "SWITCH_FIELD" => "[DPAD]",
                 "TELEMETRY" => "[--]",
@@ -514,22 +539,33 @@ public static class GlyphDictionary
 
     public static string GetBindingLabel(RemapAction action, InputDeviceType device, InputBindingConfig config, bool isRebinding)
     {
-        if (isRebinding)
-        {
-            return device switch
-            {
-                InputDeviceType.Gamepad => "[PRESS BUTTON]",
-                InputDeviceType.Touch => "[TAP TO BIND]",
-                _ => "[PRESS KEY]"
-            };
-        }
-
         if (device == InputDeviceType.Gamepad || device == InputDeviceType.Touch)
         {
-            return GetGlyphLabel(GetRemapToken(action), device, config);
+            return GetGamepadBindingLabel(action, config, isRebinding);
+        }
+
+        return GetKeyboardBindingLabel(action, config, isRebinding);
+    }
+
+    public static string GetKeyboardBindingLabel(RemapAction action, InputBindingConfig config, bool isRebinding)
+    {
+        if (isRebinding)
+        {
+            return "[PRESS KEY]";
         }
 
         return config != null ? $"[{config.GetKeyName(action)}]" : $"[{action}]";
+    }
+
+    public static string GetGamepadBindingLabel(RemapAction action, InputBindingConfig config, bool isRebinding)
+    {
+        if (isRebinding)
+        {
+            return "[PRESS BUTTON]";
+        }
+
+        JoyButton button = config != null ? config.GetButtonForAction(action) : JoyButton.Invalid;
+        return GamepadProfiles.FormatButton(button, ActiveGamepadFamily);
     }
 
     public static string GetFieldPlaceholder(string fieldKey, InputDeviceType device)
@@ -660,9 +696,9 @@ public static class GlyphDictionary
         return prompt;
     }
 
-    public static string GetControlsPrompt(InputDeviceType device, InputBindingConfig config, bool isRebinding)
+    public static string GetControlsPrompt(InputDeviceType device, InputBindingConfig config, bool isRebinding, int tabIndex = 0)
     {
-        int key = HashCode.Combine(GameState.Controls, device, config?.BindingSignature ?? 0, isRebinding);
+        int key = HashCode.Combine(GameState.Controls, device, config?.BindingSignature ?? 0, isRebinding, tabIndex);
         if (_cachedPrompts.TryGetValue(key, out string cached))
         {
             return cached;
@@ -677,18 +713,23 @@ public static class GlyphDictionary
                 InputDeviceType.Touch => "TAP TO ASSIGN",
                 _ => "PRESS A KEY TO ASSIGN"
             };
-            string prompt = $"{assignText}   |   {cancelGlyph} CANCEL";
-            _cachedPrompts[key] = prompt;
-            return prompt;
+            string rebindingPrompt = $"{assignText}   |   {cancelGlyph} CANCEL";
+            _cachedPrompts[key] = rebindingPrompt;
+            return rebindingPrompt;
         }
 
-        string rebindGlyph = GetGlyphLabel("REBIND", device, config);
-        string resetGlyph = GetGlyphLabel("RESET", device, config);
-        string backGlyph = GetGlyphLabel("CANCEL", device, config);
+        string prompt = device switch
+        {
+            InputDeviceType.Gamepad =>
+                $"{GamepadProfiles.FormatButton(JoyButton.A, ActiveGamepadFamily)} Rebind   |   [DPAD] Navigate   |   " +
+                $"{GamepadProfiles.FormatButton(JoyButton.RightShoulder, ActiveGamepadFamily)} Tab   |   " +
+                $"{GamepadProfiles.FormatButton(JoyButton.B, ActiveGamepadFamily)} Back",
+            InputDeviceType.Touch => "[TAP] Rebind   |   [SWIPE] Navigate   |   [BACK] Back",
+            _ => "[ENTER] Rebind   |   [ARROWS] Navigate   |   [Q/E] Tab   |   [R] Reset   |   [ESC] Back"
+        };
 
-        string generalPrompt = $"{rebindGlyph} Rebind   |   {resetGlyph} Reset   |   {backGlyph} Back";
-        _cachedPrompts[key] = generalPrompt;
-        return generalPrompt;
+        _cachedPrompts[key] = prompt;
+        return prompt;
     }
 
     public static string GetHelpPrompt(InputDeviceType device, InputBindingConfig config)

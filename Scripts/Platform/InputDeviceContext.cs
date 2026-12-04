@@ -21,12 +21,28 @@ public sealed class InputDeviceTracker
     private bool _hasTouchscreen;
     private bool _touchProfiled;
     private int _activeGamepad = -1;
+    private string _gamepadName = "";
+    private GamepadFamily _detectedGamepadFamily = GamepadFamily.Generic;
 
     public InputDeviceType CurrentDevice => _currentDevice;
     public string CurrentDeviceName => _currentDeviceName;
     public int ProfileVersion => _profileVersion;
     public int ActiveGamepad => _activeGamepad;
     public bool HasTouchscreen => EnsureTouchProfiled();
+
+    public string GamepadName => _gamepadName;
+
+    public GamepadFamily DetectedGamepadFamily => _detectedGamepadFamily;
+
+    public GamepadFamily ResolveGamepadFamily(InputBindingConfig config = null)
+    {
+        if (config != null && config.GamepadProfile != GamepadFamily.Auto)
+        {
+            return config.GamepadProfile;
+        }
+
+        return _detectedGamepadFamily == GamepadFamily.Auto ? GamepadFamily.Generic : _detectedGamepadFamily;
+    }
 
     private bool EnsureTouchProfiled()
     {
@@ -63,6 +79,17 @@ public sealed class InputDeviceTracker
     public bool SetGamepad(int deviceIndex)
     {
         _activeGamepad = deviceIndex;
+
+        if (deviceIndex >= 0)
+        {
+            string name = Input.GetJoyName(deviceIndex);
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                _gamepadName = name;
+                _detectedGamepadFamily = GamepadProfiles.Detect(name);
+            }
+        }
+
         return SetDevice(InputDeviceType.Gamepad);
     }
 
@@ -114,16 +141,11 @@ public sealed class InputDeviceTracker
             return;
         }
 
-        if (Input.IsAnythingPressed())
+        int gamepad = FindActiveGamepad();
+        if (gamepad >= 0)
         {
-            int gamepad = FindActiveGamepad();
-            if (gamepad >= 0)
-            {
-                SetGamepad(gamepad);
-                return;
-            }
+            SetGamepad(gamepad);
 
-            SetDevice(InputDeviceType.KeyboardMouse);
         }
     }
 
@@ -137,6 +159,8 @@ public sealed class InputDeviceTracker
                 Input.IsJoyButtonPressed(device, JoyButton.Y) ||
                 Input.IsJoyButtonPressed(device, JoyButton.Start) ||
                 Input.IsJoyButtonPressed(device, JoyButton.Back) ||
+                Input.IsJoyButtonPressed(device, JoyButton.LeftShoulder) ||
+                Input.IsJoyButtonPressed(device, JoyButton.RightShoulder) ||
                 Input.IsJoyButtonPressed(device, JoyButton.DpadUp) ||
                 Input.IsJoyButtonPressed(device, JoyButton.DpadDown) ||
                 Input.IsJoyButtonPressed(device, JoyButton.DpadLeft) ||
@@ -146,13 +170,47 @@ public sealed class InputDeviceTracker
             }
 
             if (Mathf.Abs(Input.GetJoyAxis(device, JoyAxis.LeftX)) > GamepadAxisDeadZone ||
-                Mathf.Abs(Input.GetJoyAxis(device, JoyAxis.LeftY)) > GamepadAxisDeadZone)
+                Mathf.Abs(Input.GetJoyAxis(device, JoyAxis.LeftY)) > GamepadAxisDeadZone ||
+                Mathf.Abs(Input.GetJoyAxis(device, JoyAxis.RightX)) > GamepadAxisDeadZone ||
+                Mathf.Abs(Input.GetJoyAxis(device, JoyAxis.RightY)) > GamepadAxisDeadZone ||
+                Input.GetJoyAxis(device, JoyAxis.TriggerLeft) > GamepadAxisDeadZone ||
+                Input.GetJoyAxis(device, JoyAxis.TriggerRight) > GamepadAxisDeadZone)
             {
                 return device;
             }
         }
 
         return -1;
+    }
+
+    public void RefreshConnectedGamepad()
+    {
+        int device = -1;
+        for (int i = 0; i < MaxGamepadProbe; i++)
+        {
+            string candidateName = Input.GetJoyName(i);
+            if (!string.IsNullOrWhiteSpace(candidateName))
+            {
+                device = i;
+                break;
+            }
+        }
+
+        if (device < 0)
+        {
+            _gamepadName = "";
+            _detectedGamepadFamily = GamepadFamily.Generic;
+            return;
+        }
+
+        string name = Input.GetJoyName(device);
+        _gamepadName = name;
+        _detectedGamepadFamily = GamepadProfiles.Detect(name);
+
+        if (_activeGamepad < 0)
+        {
+            _activeGamepad = device;
+        }
     }
 
     public void HandleConnectionChange(long device, bool connected)
